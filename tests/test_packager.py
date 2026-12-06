@@ -415,6 +415,21 @@ class Lifecycle(unittest.TestCase):
             self.assertEqual(result, 0)
             return popen.call_args.args[0]
 
+    def server_env(self):
+        (self.p["data"] / "server.json").write_text("{}")
+        with patch.object(service.subprocess, "Popen") as popen:
+            service.run(self.p)
+        return popen.call_args.kwargs["env"]
+
+    def test_mesa_shader_cache_points_to_app_var(self):
+        env = self.server_env()
+        self.assertEqual(env["MESA_GLSL_CACHE_DIR"], str(self.p["var"] / "mesa-cache"))
+        self.assertTrue((self.p["var"] / "mesa-cache").is_dir())
+
+    def test_unusable_shader_cache_does_not_block_start(self):
+        (self.p["var"] / "mesa-cache").write_text("not a directory")
+        self.assertNotIn("MESA_GLSL_CACHE_DIR", self.server_env())
+
     def test_ssh_status_needs_no_trim_environment(self):
         self.assertEqual(self.cmd("status").returncode, 3)
 

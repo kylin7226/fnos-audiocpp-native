@@ -180,6 +180,13 @@ def run(p):
         logger.addHandler(handler)
         env = os.environ.copy()
         env["LD_LIBRARY_PATH"] = str(p["dest"] / "bin") + ":" + env.get("LD_LIBRARY_PATH", "")
+        # Mesa 默认把着色器缓存写到家目录，应用用户家目录不可写时会直接关闭缓存
+        cache = p["var"] / "mesa-cache"
+        try:
+            cache.mkdir(exist_ok=True)
+            env["MESA_GLSL_CACHE_DIR"] = str(cache)
+        except OSError:
+            pass
         config = json.loads((p["data"] / "server.json").read_text(encoding="utf-8"))
         child = subprocess.Popen([str(p["dest"] / "bin/audiocpp_server"), "--no-ui", "--log",
                                   "--host", config.get("host", "0.0.0.0"),
