@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 
 
-CORE = ["bin/audiocpp_server", "bin/audiocpp_cli", "bin/audiocpp_model_manager",
+CORE = ["bin/audiocpp_server", "bin/audiocpp_cli",
         "bin/provision-models.sh", "etc/server.json.template",
         "assets/silero_vad/silero_vad_16k.safetensors",
         "assets/demo_voices/prompt_text"] + [f"assets/demo_voices/{name}.wav" for name in

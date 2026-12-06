@@ -60,13 +60,13 @@ cmake -S "$SRC_DIR" -B "$SRC_DIR/build" \
     -DENGINE_ENABLE_NATIVE_CPU=OFF -DENGINE_ENABLE_CPU_ALL_VARIANTS=ON \
     -DAUDIOCPP_VERSION="${AUDIOCPP_VERSION:-dev}" -DAUDIOCPP_DEPLOYMENT_BUILD=ON \
     -DAUDIOCPP_BUILD_NATIVE_MODEL_MANAGER=ON -DENGINE_ENABLE_LLAMAFILE=ON \
-    -DENGINE_BUILD_EXAMPLES=OFF -DENGINE_BUILD_TESTS=OFF -DENGINE_BUILD_WARMBENCH=OFF
+    -DENGINE_BUILD_EXAMPLES=OFF -DENGINE_BUILD_TESTS=OFF
 cmake --build "$SRC_DIR/build" --parallel "$JOBS" \
-    --target audiocpp_server --target audiocpp_cli --target audiocpp_model_manager
+    --target audiocpp_server --target audiocpp_cli
 
 STAGE="$WORK/stage"
 mkdir -p "$STAGE/bin" "$STAGE/etc" "$STAGE/assets/silero_vad" "$STAGE/assets/demo_voices" "$STAGE/licenses"
-for binary in audiocpp_server audiocpp_cli audiocpp_model_manager; do
+for binary in audiocpp_server audiocpp_cli; do
     [[ -x "$SRC_DIR/build/bin/$binary" ]] || die "缺少 $binary"
     cp "$SRC_DIR/build/bin/$binary" "$STAGE/bin/"
 done
