@@ -237,6 +237,36 @@ class Publication(unittest.TestCase):
         self.assertEqual([call.args[0][:3] for call in commands.call_args_list],
                          [["gh", "release", "create"], ["gh", "release", "upload"]])
 
+    def test_unpublished_empty_draft_reuses_revision(self):
+        self.current["draft"] = True
+        self.current["assets"] = []
+        result = self.detect(self.current, existing=[], commit="older-sha")
+        self.assertEqual((result["action"], result["rev"]), ("build", "000"))
+        # tag 已存在（tag 推送流程）时，仍按 tag 指向的提交决定是否递增，不移动旧 tag。
+        self.assertEqual(self.detect(self.current, commit="older-sha")["rev"], "001")
+
+    def test_empty_draft_is_reused_with_current_target(self):
+        self.current["draft"] = True
+        empty = {**self.current, "assets": [], "target_commitish": "older-sha"}
+        self.asset.update(size=7, digest="sha256:" + hashlib.sha256(b"payload").hexdigest())
+        def run(command, **kwargs):
+            if command[:3] == ["gh", "release", "upload"]:
+                self.current["assets"] = [self.asset]
+            return subprocess.CompletedProcess(command, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / self.asset["name"]).write_bytes(b"payload")
+            with patch.object(release, "release", side_effect=[empty, self.current]), \
+                    patch.object(release, "api", return_value=None), \
+                    patch.object(release.subprocess, "run", side_effect=run) as commands, \
+                    patch.object(check_payload, "check_fpk"), \
+                    patch.object(release, "download_asset",
+                                 return_value=(Path(tmp) / self.asset["name"], self.asset["digest"][7:])):
+                release.publish("owner/repo", self.tag, "sha", Path(tmp))
+        self.assertEqual([call.args[0][:3] for call in commands.call_args_list],
+                         [["gh", "release", "edit"], ["gh", "release", "upload"], ["gh", "release", "edit"]])
+        self.assertEqual(commands.call_args_list[0].args[0],
+                         ["gh", "release", "edit", self.tag, "--repo", "owner/repo", "--target", "sha"])
+
     def test_published_asset_is_never_uploaded_again(self):
         with patch.object(release, "release", return_value=self.current), patch.object(release.subprocess, "run") as run:
             release.publish("owner/repo", self.tag, "sha", Path("missing"))

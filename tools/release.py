@@ -175,7 +175,8 @@ def detect(repo, in_base, force, existing, index, sha):
         else:
             commit = (subprocess.check_output(["git", "rev-list", "-n", "1", latest], text=True).strip()
                       if latest in git_tags else (current or {}).get("target_commitish"))
-            if commit != sha:
+            # 无附件且无 tag 的草稿从未公开，复用修订号而不是每天新建一个。
+            if commit != sha and not (latest not in git_tags and current and current["draft"]):
                 rev = next_revision(base, existing)
     return {"action": action, "base": base, "rev": rev, "tag": f"v{base}-{rev}"}
 
@@ -225,6 +226,8 @@ def publish(repo, tag, sha, directory):
                 if item["name"] == expected.name and item.get("state") == "starter" and item["size"] == 0:
                     subprocess.run(["gh", "api", "--method", "DELETE",
                                     f"repos/{repo}/releases/assets/{item['id']}"], check=True)
+            if current["draft"] and current.get("target_commitish") != sha:
+                subprocess.run(["gh", "release", "edit", tag, "--repo", repo, "--target", sha], check=True)
         subprocess.run(["gh", "release", "upload", tag, str(expected), "--repo", repo], check=True)
         current = release(repo, tag)
         asset = asset_for(current, tag)
