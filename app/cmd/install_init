@@ -1,15 +1,22 @@
 #!/bin/bash
-# 安装前预检：确认 Vulkan 所需的 /dev/dri 渲染节点存在。
-# 缺失只告警不阻断（用户可能后补驱动），信息写入用户可见日志。
+# 安装前预检：python3 和 curl 必须可用，否则中止安装并说明原因。
+# /dev/dri 渲染节点缺失只告警不阻断（用户可能后补驱动），信息写入用户可见日志。
 set -euo pipefail
 
-for dependency in python3 curl; do
-    command -v "$dependency" >/dev/null || { printf '缺少必要依赖：%s\n' "$dependency" >&2; exit 1; }
-done
-python3 -c 'import os, signal; fd=os.pidfd_open(os.getpid()); os.close(fd); assert hasattr(signal, "pidfd_send_signal")'
+fail() {
+    echo "audio.cpp: $1" >&2
+    [[ -z "${TRIM_TEMP_LOGFILE:-}" ]] || echo "audio.cpp: $1" > "$TRIM_TEMP_LOGFILE"
+    exit 1
+}
+
+PYTHON=/usr/bin/python3
+[[ -x "$PYTHON" ]] || PYTHON="$(command -v python3 || true)"
+[[ -x "$PYTHON" ]] || fail "找不到可执行的 python3（需要 3.9 及以上），无法安装。"
+command -v curl >/dev/null || fail "缺少 curl，无法下载模型。"
+"$PYTHON" -c 'import os, signal; fd=os.pidfd_open(os.getpid()); os.close(fd); assert hasattr(signal, "pidfd_send_signal")' 2>/dev/null \
+    || fail "python3（${PYTHON}）需要 3.9 及以上并支持 pidfd，无法安装。"
 
 NOTE="${TRIM_TEMP_LOGFILE:-/dev/null}"
-
 if [ ! -e /dev/dri ]; then
     echo "警告：未发现 /dev/dri，Vulkan 无法使用（核显驱动未加载或 BIOS 关闭了核显）。安装会继续，但服务启动后 GPU 不可用。" > "${NOTE}"
 elif ! ls /dev/dri/renderD* >/dev/null 2>&1; then

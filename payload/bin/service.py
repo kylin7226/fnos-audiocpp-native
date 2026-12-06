@@ -13,9 +13,29 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 
 
 SCRIPT = Path(__file__).resolve()
+
+
+def interpreter():
+    # 回调环境里可能没有 PATH，此时 sys.executable 是空串
+    for candidate in (os.environ.get("AUDIOCPP_PYTHON"), "/usr/bin/python3",
+                      shutil.which("python3"), sys.executable):
+        if candidate and os.path.isabs(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    raise FileNotFoundError("找不到可执行的 python3（/usr/bin/python3 或 PATH 中的 python3），无法启动子进程")
+
+
+def log_error(details):
+    try:
+        data = paths(Path(sys.argv[2]).resolve())["data"]
+        (data / "logs").mkdir(parents=True, exist_ok=True)
+        with (data / "logs/service-error.log").open("a", encoding="utf-8") as out:
+            out.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {sys.argv[1]}\n{details}")
+    except Exception:
+        pass
 
 
 def atomic_json(path, value):
@@ -162,7 +182,7 @@ def install(p):
         os.chown(p["etc"] / "runtime.json", account.pw_uid, account.pw_gid)
     drop_privileges(p["user"])
     with (p["data"] / "logs/provision-launch.log").open("w") as out:
-        subprocess.Popen([sys.executable, str(p["dest"] / "bin/provision-models.py"),
+        subprocess.Popen([interpreter(), str(p["dest"] / "bin/provision-models.py"),
                           str(config), str(p["dest"] / "bin"), str(p["data"] / "logs")],
                          stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
     print(f"初始化完成，后台下载状态见 {p['data']}/logs/model-download.status；失败可重试 download-models。")
@@ -236,7 +256,7 @@ def start(p):
     if not os.access(p["dest"] / "bin/audiocpp_server", os.X_OK):
         raise FileNotFoundError("缺少 audiocpp_server 可执行文件")
     with (p["data"] / "logs/service-launch.log").open("w") as out:
-        child = subprocess.Popen([sys.executable, str(SCRIPT), "run", str(p["root"])],
+        child = subprocess.Popen([interpreter(), str(SCRIPT), "run", str(p["root"])],
                                  stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
     deadline = time.monotonic() + 3
     while time.monotonic() < deadline:
@@ -287,9 +307,10 @@ def main():
     if action == "diagnose":
         return diagnose(p)
     if action == "download-models":
-        os.execv(sys.executable, [sys.executable, str(p["dest"] / "bin/provision-models.py"),
-                                 str(p["data"] / "server.json"), str(p["dest"] / "bin"),
-                                 str(p["data"] / "logs")])
+        python = interpreter()
+        os.execv(python, [python, str(p["dest"] / "bin/provision-models.py"),
+                          str(p["data"] / "server.json"), str(p["dest"] / "bin"),
+                          str(p["data"] / "logs")])
     if action == "run":
         return run(p)
     if action not in ("start", "stop", "restart"):
@@ -307,6 +328,7 @@ if __name__ == "__main__":
     except (OSError, ValueError, RuntimeError, KeyError, IndexError) as exc:
         message = f"audio.cpp: {exc}"
         print(message, file=sys.stderr)
+        log_error(traceback.format_exc())
         if os.environ.get("TRIM_TEMP_LOGFILE"):
             Path(os.environ["TRIM_TEMP_LOGFILE"]).write_text(message + "\n")
         sys.exit(1)

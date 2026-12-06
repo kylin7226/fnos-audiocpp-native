@@ -50,7 +50,7 @@ Debian apt 仓库和 conda 包构建号仍可能更新，构建清单用于追�
 
 ## 2. 安装、配置与目录
 
-前提：x86-64 fnOS、Vulkan 1.2 及以上并支持 16 位存储的显卡驱动与 `/dev/dri/renderD*`、系统 `python3`（3.9+，支持 pidfd）、`curl`。安装前会检查必要命令和 pidfd 支持；不满足 Vulkan 要求的显卡会在服务日志里报 `Unsupported device`，不会回退 CPU。
+前提：x86-64 fnOS、Vulkan 1.2 及以上并支持 16 位存储的显卡驱动与 `/dev/dri/renderD*`、系统自带的 `/usr/bin/python3`（3.9+，支持 pidfd；没有时才用 `PATH` 里的 `python3`）、`curl`。安装前会检查 Python 和 curl，缺少或版本不满足时中止安装并说明原因；不满足 Vulkan 要求的显卡会在服务日志里报 `Unsupported device`，不会回退 CPU。
 
 1. 应用中心 → 手动安装 → 选择 `.fpk`。包未经飞牛开发者证书签名，系统可能提示“未经验证应用”，核对来源后继续。
 2. 安装脚本预置 VAD/参考音频，将配置放到文件管理 → 应用文件 → **audiocpp/server.json**。
@@ -85,7 +85,8 @@ Debian apt 仓库和 conda 包构建号仍可能更新，构建清单用于追�
         ├── model-download.log
         ├── model-download.status
         ├── service-launch.log
-        └── provision-launch.log
+        ├── provision-launch.log
+        └── service-error.log            # 安装、启动或管理命令出错时的完整报错
 ```
 
 `/var/apps/audiocpp` 是安装入口，`target`、`etc`、`var`、`tmp`、`home` 是指向存储卷的链接（真机为 `target -> /vol1/@appcenter/audiocpp`、`var -> /vol1/@appdata/audiocpp`，卷号由 fnOS 决定），同一份文件也能从 `/vol1/@appcenter/audiocpp/bin/` 看到；命令统一写 `/var/apps/audiocpp`。
@@ -251,6 +252,8 @@ curl -fS --max-time 300 http://127.0.0.1:58009/v1/audio/transcriptions \
 应得到合法 WAV，随后返回含相近中文内容的转写。Voice 可选 `demo_1_man`、`demo_2_man`、`demo_3_woman`、`demo_4_woman`。首次请求需要加载约 2.5 GB 权重，可能较慢。
 
 若失败，先检查共享 `logs/server.log`、`service-launch.log` 和 `model-download.log`；服务未启动时也能从文件管理查看，不需要先通过 PID 反推目录。
+
+安装、升级或管理命令失败而弹窗只有一句话时，完整报错在共享 `logs/service-error.log`。
 
 HA 地址为 `http://<NAS_IP>:58009`，TTS 模型 `zh-tts`、STT 模型 `zh-asr`、Voice `demo_3_woman`。
 

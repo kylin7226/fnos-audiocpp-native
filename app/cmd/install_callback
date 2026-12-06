@@ -1,4 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
-exec python3 "${TRIM_APPDEST:-${ROOT}/target}/bin/service.py" install "$ROOT"
+PYTHON=/usr/bin/python3
+[[ -x "$PYTHON" ]] || PYTHON="$(command -v python3 || true)"
+if [[ ! -x "$PYTHON" ]]; then
+    MESSAGE="audio.cpp: 找不到可执行的 python3（需要 3.9 及以上），无法完成安装。"
+    echo "$MESSAGE" >&2
+    [[ -z "${TRIM_TEMP_LOGFILE:-}" ]] || echo "$MESSAGE" > "$TRIM_TEMP_LOGFILE"
+    exit 1
+fi
+export AUDIOCPP_PYTHON="$PYTHON"
+exec "$PYTHON" "${TRIM_APPDEST:-${ROOT}/target}/bin/service.py" install "$ROOT"

@@ -494,7 +494,17 @@ class Lifecycle(unittest.TestCase):
             self.p = service.paths(self.root)
 
     def cmd(self, action):
-        return subprocess.run(["bash", str(self.root / "cmd/main"), action], env=self.env,
+        return subprocess.run(["/bin/bash", str(self.root / "cmd/main"), action], env=self.env,
+                              capture_output=True, text=True, timeout=30)
+
+    def fixture_server(self):
+        binary = self.p["dest"] / "bin/audiocpp_server"
+        binary.write_text(f"#!{sys.executable}\nimport time\nprint('fixture server started', flush=True)\ntime.sleep(90)\n")
+        binary.chmod(0o755)
+        (self.p["data"] / "server.json").write_text('{"models": []}')
+
+    def install_callback(self, env):
+        return subprocess.run(["bash", str(self.root / "cmd/install_callback")], env=env,
                               capture_output=True, text=True, timeout=30)
 
     def install(self):
@@ -622,10 +632,7 @@ class Lifecycle(unittest.TestCase):
                 os.close(fd)
 
     def test_start_stop_and_log_capture(self):
-        binary = self.p["dest"] / "bin/audiocpp_server"
-        binary.write_text(f"#!{sys.executable}\nimport time\nprint('fixture server started', flush=True)\ntime.sleep(90)\n")
-        binary.chmod(0o755)
-        (self.p["data"] / "server.json").write_text('{"models": []}')
+        self.fixture_server()
         try:
             result = self.cmd("start")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -635,6 +642,77 @@ class Lifecycle(unittest.TestCase):
         finally:
             self.cmd("stop")
         self.assertEqual(self.cmd("status").returncode, 3)
+
+    def test_install_callback_needs_no_path_environment(self):
+        (self.p["dest"] / "bin/provision-models.py").write_text("import sys\nprint(sys.argv[-1])\n")
+        result = self.install_callback({key: value for key, value in self.env.items() if key != "PATH"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        launch = self.p["data"] / "logs/provision-launch.log"
+        deadline = time.monotonic() + 5
+        while not launch.read_text() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(launch.read_text().strip(), str(self.p["data"] / "logs"))
+        self.assertFalse((self.p["data"] / "logs/service-error.log").exists())
+
+    def test_start_needs_no_path_environment(self):
+        # 第二种调用方式按名字找 python3（无 PATH 时 sys.executable 为空串），直接检验 service.py
+        runners = [lambda action: ["/bin/bash", str(self.root / "cmd/main"), action],
+                   lambda action: ["/bin/bash", "-c", 'exec python3 "$0" "$@"',
+                                   str(service.SCRIPT), action, str(self.root)]]
+        for run in runners:
+            with self.subTest(command=run("start")[:3]):
+                self.fixture_server()
+                env = {key: value for key, value in self.env.items() if key != "PATH"}
+
+                def cmd(action):
+                    return subprocess.run(run(action), env=env, capture_output=True, text=True, timeout=30)
+
+                try:
+                    result = cmd("start")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(cmd("status").returncode, 0)
+                finally:
+                    cmd("stop")
+                self.assertEqual(cmd("status").returncode, 3)
+                self.assertIn("fixture server started", (self.p["data"] / "logs/server.log").read_text())
+
+    def test_interpreter_is_absolute_and_replaces_empty_sys_executable(self):
+        python = self.install()[0]
+        self.assertTrue(os.path.isabs(python) and os.access(python, os.X_OK), python)
+        with patch.dict(os.environ, {"AUDIOCPP_PYTHON": "/missing/python3"}, clear=True), \
+                patch.object(service.shutil, "which", return_value=None), \
+                patch.object(service.sys, "executable", ""), \
+                patch.object(service.os, "access", return_value=False):
+            with self.assertRaises(FileNotFoundError):
+                service.interpreter()
+        with patch.dict(os.environ, {}, clear=True), patch.object(service.shutil, "which", return_value=None), \
+                patch.object(service.sys, "executable", ""):
+            os.environ["AUDIOCPP_PYTHON"] = python
+            self.assertEqual(service.interpreter(), python)
+
+    def test_failure_details_reach_shared_log(self):
+        (self.p["dest"] / "assets/demo_voices/demo_3_woman.wav").unlink()
+        note = self.root / "note"
+        env = {**self.env, "TRIM_TEMP_LOGFILE": str(note)}
+        result = self.install_callback(env)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("audio.cpp: 缺少参考音频资产", note.read_text())
+        log = (self.p["data"] / "logs/service-error.log").read_text()
+        self.assertIn("Traceback", log)
+        self.assertIn("demo_3_woman.wav", log)
+
+    def test_install_init_reports_missing_dependency(self):
+        note = self.root / "note"
+        env = {**self.env, "TRIM_TEMP_LOGFILE": str(note)}
+        result = subprocess.run(["/bin/bash", str(self.root / "cmd/install_init")], env=env,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = subprocess.run(["/bin/bash", str(self.root / "cmd/install_init")],
+                                env={**env, "PATH": str(self.root / "no-bin")},
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("curl", note.read_text())
+        self.assertIn("curl", result.stderr)
 
 
 class Moo(unittest.TestCase):

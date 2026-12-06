@@ -2,4 +2,13 @@
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 APPDEST="${TRIM_APPDEST:-${ROOT}/target}"
-exec python3 "${APPDEST}/bin/service.py" "${1:-}" "$ROOT"
+PYTHON=/usr/bin/python3
+[[ -x "$PYTHON" ]] || PYTHON="$(command -v python3 || true)"
+if [[ ! -x "$PYTHON" ]]; then
+    MESSAGE="audio.cpp: 找不到可执行的 python3（需要 3.9 及以上），无法启动服务。"
+    echo "$MESSAGE" >&2
+    [[ -z "${TRIM_TEMP_LOGFILE:-}" ]] || echo "$MESSAGE" > "$TRIM_TEMP_LOGFILE"
+    exit 1
+fi
+export AUDIOCPP_PYTHON="$PYTHON"
+exec "$PYTHON" "${APPDEST}/bin/service.py" "${1:-}" "$ROOT"
