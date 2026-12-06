@@ -4,9 +4,18 @@
 
 ## 项目目标与约束
 
-- 把上游 0xShug0/audio.cpp 的正式 Release 打成飞牛 fnOS 原生 `.fpk`，为 Home Assistant 提供中文 TTS（CosyVoice3）和 STT（SenseVoice）。NAS 直接运行原生二进制，不依赖 Docker。
-- 仅 Vulkan 后端（CUDA 暂缓）；纯 API `--no-ui`，端口 58009。
+- 把上游 0xShug0/audio.cpp 的正式 Release 打成飞牛 fnOS 原生 `.fpk`，为 Home Assistant 提供中文 TTS（CosyVoice3）和 STT（SenseVoice）。NAS 直接运行原生二进制，“原生”指不依赖容器。
+- 仅 Vulkan 后端（CUDA 等成熟后再加）；纯 API `--no-ui`，端口 58009。
 - 版本号固定 `X.Y.Z-NNN`，tag 为 `vX.Y.Z-NNN`；只从上游正式 Release 构建，不用 main、pre-release 和专项版本。
+- 产物必须可移植：CI runner 的 CPU 和 NAS 不同，构建固定 `ENGINE_ENABLE_NATIVE_CPU=OFF`、`ENGINE_ENABLE_CPU_ALL_VARIANTS=ON`，不能用 `-march=native`，否则在用户机器上会 SIGILL。
+- 通过 Moo 应用源分发，用户要的是应用中心里能装的包。发布是全自动无人值守的：上游出正式版后每日自动构建、发布、更新 `moo.json`；历史 Release 保留，供手动回退。
+
+## 面向用户的体验要求
+
+- 安装后自动下载默认模型，不要求用户手工放置文件。
+- 用户可改的配置放共享目录（文件管理可见），不放 `etc/`；升级时按原字节保留。
+- 文档必须带验证步骤，说明怎样确认服务真的在工作，而不只是构建和安装步骤。
+- 尽量复用官方工具和现成的库；一个补丁方案改了两轮还要返工，就提议重写而不是继续打补丁。
 
 ## 实测环境（2026-12 用户 NAS）
 
@@ -14,6 +23,12 @@
 - 目标显卡是 AMD Radeon 核显（RADV）。audio.cpp 要求驱动支持 Vulkan 1.2 和 16 位存储，否则报 `Unsupported device`，不会回退 CPU。
 - 官方预编译二进制要求 glibc 2.39，在 fnOS 上无法运行，所以必须自行编译。
 - 飞牛没有官方 SDK 或开发容器，用 `debian:12` 镜像编译即可。网上的第三方 fnOS 镜像都非官方且需要特权运行，不要使用。
+
+## 模型下载
+
+- 默认从 ModelScope 下载，可用 `AUDIOCPP_MODEL_SOURCE` 切到 hf、hf-mirror。两个 GGUF 在 HuggingFace 是 Xet 存储，hf-mirror 仍会跳转到海外 CDN，不能当国内加速。
+- SenseVoice 文件 `sensevoice-small-q8-audiocpp-v1.gguf` 的 ModelScope 副本在个人仓库 `callxxa/SenseVoiceSmall-GGUF-audiocpp`，这是需要留意的脆弱点；引擎不认官方的 `sensevoice-small-q8.gguf`。
+- 下载和校验由 `payload/bin/provision-models.py` 完成，锁定内容在 `payload/etc/models.lock.json`。
 
 ## 构建配方及原因
 
@@ -27,17 +42,25 @@
 - 必须用官方 fnpack（固定 1.3.4 并校验 SHA256）。手工拼 tar 的包会被应用中心以“应用包格式不符合系统版本要求”拒装。
 - fnpack 自 1.3.3 起默认要求开发者证书，本项目固定加 `--nosign`。产物不能提交开发者中心上架，手动安装时会有“未经验证应用”提示。
 - 不移动已有 tag，不覆盖已发布附件；重新构建已发布版本必须递增修订号。
+- 二进制只放 GitHub Release，不进 git 树。
 - 发布链：`watch-upstream-release`（每日自动，手动运行时勾 `force=true` 强制重编并发布）调用 `build-fpk.yml` 再调用 `moo-json.yml`。单独手动运行 `build-fpk.yml` 只产出 artifact，不发布。
+- 链路用 `workflow_call`，因为 `GITHUB_TOKEN` 推的 tag 不会触发新运行；调用方要声明 `contents: write` 供嵌套工作流继承。
+- CI 的 docker 以 root 运行，本机的 `docker` 实为 rootless podman，容器写出文件的属主不同。本地打包通过不代表 CI 通过，工作流在打包前先 `sudo chown`。
 - 更新说明只写在 `CHANGELOG.md`：首段进应用清单，整节进 `moo.json`。
-- 本机没有 gh 登录或 PAT：触发 workflow 要请用户在网页操作。运行和步骤状态可用公开 API 读，详细日志需要登录。不要让用户把 token 贴进聊天。
 
 ## fnOS 应用包的坑
 
 - 包内必须有 9 个 `cmd/` 生命周期脚本，缺一个 fnpack 就打包失败。
-- 给应用用户附加组用 `config/privilege` 的 `join-groups`，`extra-groups` 会被静默忽略。
-- 用户可改的配置放共享目录（文件管理可见），不放 `etc/`；升级时按原字节保留。
+- 给应用用户附加组用 `config/privilege` 的 `join-groups`，`extra-groups` 会被静默忽略。没有 render 组时服务能启动，但所有推理请求都失败。
 - `/var/apps/<app>` 是安装入口，其中 `target`、`var`、`etc` 等是指向存储卷的链接，卷号由 fnOS 决定，命令统一写 `/var/apps/audiocpp/...`。
 - 应用用户的家目录不可写，Mesa 着色器缓存要在 `service.py` 里用 `MESA_GLSL_CACHE_DIR` 指到 `var/mesa-cache`。
+- 手动以应用用户测试用 `sudo -H -u audiocpp`；不带 `-H` 会保留 `HOME=/root`，出现无关的报错。
+
+## 本机限制
+
+- 没有 gh 和 PAT，Git 走 SSH。触发 workflow 要请用户在网页操作，不要让用户把 token 贴进聊天。
+- `sudo` 需要交互密码，不要规划需要 root 的步骤；只有 mawk，没有 gawk。
+- 运行和步骤状态可用公开 API 读，详细日志需要登录。经用户授权时可以用已登录的浏览器读日志，不要提取 cookie。
 
 ## 验证
 
@@ -48,10 +71,14 @@ python3 -m unittest discover -s tests
 - CI 的 Check packager 另外运行 `actionlint` 和 `shellcheck`，本地有条件时一并运行。
 - 打包后用 `tools/check_payload.py` 检查包结构、版本和 GLIBC 要求。
 - 安装、显卡枚举、真实推理只能在 NAS 上验证，CI 的冒烟检查只是 CPU 后端启动。
+- 运行成功、tag、Release 草稿、附件、Moo 索引是不同的状态，要核对到最终结果，不能把推送成功当作发布完成。
 
 ## 工作约定
 
 - 涉及目标环境的事实（硬件、驱动版本、目录布局）不确定时，先给只读探测命令请用户在 NAS 上执行，不要猜。
-- 每项改动用最便宜的充分检查验证一次；涉及发行版兼容性的问题在本地同版本容器里验证，不交给 CI 试错。
-- 改动前先给方案和目标清单，确认后再动手；多项修改一次做完再提交。
+- 改动前先给方案和目标清单，确认后再动手；多项修改一次做完再提交。改完后做一轮全面检查再汇报。
+- 用户给编号清单时按字面执行，标了“先不要做”的不做。查找外部资源要限时，第二次失败就报告阻塞点和可选项，不要纠结。
+- 每项改动用最便宜的充分检查验证一次。
+- 本地卡在网络或缺少工具时可以转到 GitHub Actions；但涉及目标发行版兼容性的构建问题必须在本地同版本容器里复现，换清华镜像加速，不改基础镜像，不交给 CI 试错。
+- 用户报告“CI 又报错”时，先查最新一次运行和对应提交，他看到的可能是旧的失败运行。
 - 修改本仓库后说“提交”即提交并推送 main。
