@@ -25,7 +25,7 @@
 #     out-dir   输出目录（可选，默认当前目录）
 #
 # fnpack 定位：优先用环境变量 FNPACK 指定的可执行文件；否则用 PATH 里的 fnpack；
-# 再否则从 FNPACK_URL（默认官方 v1.2.3）下载到临时目录。
+# 再否则从 FNPACK_URL（默认官方 v1.3.4）下载到临时目录。
 # ==============================================================================
 set -euo pipefail
 
@@ -37,8 +37,8 @@ APP_DIR="${1:-}"; APP_TGZ="${2:-}"; VERSION="${3:-}"; PLATFORM="${4:-}"; OUT_DIR
 [[ -d "$APP_DIR" ]] || err "app 目录不存在：$APP_DIR"
 [[ -f "$APP_TGZ" ]] || err "app.tgz 不存在：$APP_TGZ"
 
-FNPACK_URL="${FNPACK_URL:-https://static2.fnnas.com/fnpack/fnpack-1.2.3-linux-amd64}"
-FNPACK_SHA256=54b97fa7b70968c4d05c79840f5daeff508957d0bb2062fdb0376d00d9615c93
+FNPACK_URL="${FNPACK_URL:-https://static2.fnnas.com/fnpack/fnpack-1.3.4-linux-amd64}"
+FNPACK_SHA256=f1c8579c161b4dea79cbe193343a32a52b238a77312c73ade7672880408a0269
 [[ -z "$VERSION" || "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[0-9]{3}$ ]] || err "版本必须为 X.Y.Z-NNN"
 [[ -z "$PLATFORM" || "$PLATFORM" == x86 ]] || err "只支持 x86"
 
@@ -77,7 +77,7 @@ fi
 FNPACK_BIN="$(realpath "$FNPACK_BIN")"
 printf '%s  %s\n' "$FNPACK_SHA256" "$FNPACK_BIN" | sha256sum -c - || err "fnpack SHA256 不符"
 [[ -x "$FNPACK_BIN" ]] || chmod +x "$FNPACK_BIN"
-info "使用已验证的 fnpack 1.2.3：$FNPACK_BIN"
+info "使用已验证的 fnpack 1.3.4：$FNPACK_BIN"
 
 # ── 组装 fnpack 工程目录 ──────────────────────────────────────────────────────
 PROJ="$WORK/$APPNAME"; mkdir -p "$PROJ"
@@ -127,8 +127,9 @@ PLAT=$(grep '^platform' "$PROJ/manifest" | awk -F'=' '{print $2}' | tr -d ' ')
 FPK_NAME="${APPNAME}_${VER}_${PLAT:-x86}.fpk"
 
 # ── fnpack build ──────────────────────────────────────────────────────────────
-info "fnpack build -d $PROJ"
-( cd "$PROJ" && "$FNPACK_BIN" build -d . )
+info "fnpack build --nosign -d $PROJ"
+# fnpack 自 1.3.3 起默认用已导入的开发者证书签名，CI 无证书，显式 --nosign
+( cd "$PROJ" && "$FNPACK_BIN" build --nosign -d . )
 [[ -f "$PROJ/${APPNAME}.fpk" ]] || err "fnpack 未产出 ${APPNAME}.fpk"
 
 mkdir -p "$OUT_DIR"

@@ -1,6 +1,6 @@
 # fnos-audiocpp-native
 
-在 **Debian 12 / glibc 2.36** 中编译 audio.cpp 的 **Vulkan portable** 版本，用官方 **fnpack 1.2.3** 打包为飞牛 fnOS 可安装的 `.fpk`。
+在 **Debian 12 / glibc 2.36** 中编译 audio.cpp 的 **Vulkan portable** 版本，用官方 **fnpack 1.3.4** 打包为飞牛 fnOS 可安装的 `.fpk`。
 
 NAS 运行原生进程，不需要 Docker/podman。纯 API 模式 `--no-ui`，默认端口 **58009**，为 Home Assistant 提供中文 TTS（CosyVoice3）和 STT（SenseVoice）。CUDA 不包含在此包中。
 
@@ -206,6 +206,8 @@ python3 tools/check_payload.py --fpk dist/audiocpp_0.9.4-003_x86.fpk --version 0
 版本仅为示例，实际发布前确认修订号尚未使用。下载工具支持镜像地址 `AUDIOCPP_CONDA_CHANNEL`、`AUDIOCPP_MINICONDA_URL`、`FNPACK_URL`；安装器/fnpack 校验值不会因更换镜像而放宽。
 
 `pack-fpk.sh` 优先使用 `FNPACK` 指定的文件或 PATH 内 fnpack，否则下载官方固定版本；所有入口都会校验同一 SHA256。不要手工拼 tar 替代官方 fnpack。
+
+fnpack 自 1.3.3 起默认用开发者证书签名，未配置证书时打包失败；本项目通过 Release 和 Moo 分发，不经过开发者中心，因此固定加 `--nosign` 产出无签名包。
 
 ## 6. Moo 应用源
 
