@@ -1,5 +1,6 @@
 {
   "ui": false,
+  "debug_log": false,
   "host": "0.0.0.0",
   "models_root": "__DATA_ROOT__/models",
   "voice_dir": "__DATA_ROOT__/voices",

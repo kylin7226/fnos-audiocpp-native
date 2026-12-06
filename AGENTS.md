@@ -59,6 +59,7 @@
 - `/var/apps/<app>` 是安装入口，其中 `target`、`var`、`etc` 等是指向存储卷的链接，卷号由 fnOS 决定，命令统一写 `/var/apps/audiocpp/...`。
 - 应用用户的家目录不可写，Mesa 着色器缓存要在 `service.py` 里用 `MESA_GLSL_CACHE_DIR` 指到 `var/mesa-cache`。
 - 生命周期脚本的环境里可能没有 `PATH`（按 0.9.7-005 升级失败的报错推断，NAS 上 `env -i bash -c 'python3 ...'` 实测）：bash 仍能按名字找到 `python3`，但 `sys.executable` 是空串，拿它再启动 Python 报 `[Errno 13] Permission denied: ''`。入口脚本统一先取 `/usr/bin/python3`，并通过 `AUDIOCPP_PYTHON` 传给 `service.py`；不要用 `sys.executable` 或按名字重新调用 Python。
+- 上游 `--log`/`--log-file` 是总开关、没有级别，打开后每个请求都写 `[TRACE]`、`[SERVER_HTTP_DEBUG]`。`service.py` 只在共享 `server.json` 顶层 `"debug_log": true` 时才加 `--log`，不要写死。
 - 手动以应用用户测试用 `sudo -H -u audiocpp`；不带 `-H` 会保留 `HOME=/root`，出现无关的报错。
 
 ## 本机限制

@@ -103,6 +103,8 @@ Debian apt 仓库和 conda 包构建号仍可能更新，构建清单用于追�
 
 服务由轻量 Python 管理进程直接启动原生二进制、转存并轮转日志。状态和停止通过 PID、启动时间、boot ID、命令行及 pidfd 核验，不再使用模糊 `pgrep/pkill`。共享日志含模型路径和推理信息，请只向可信用户授予共享目录访问权。
 
+调试日志默认关闭，`server.log` 只记录启动、停止和报错。排查问题需要逐请求的详细记录时，在共享 `server.json` 顶层加一行 `"debug_log": true`，重启应用后生效（每个请求会多写两行）；排查完改回 `false`。
+
 ### SSH 管理
 
 无需手工设置 `TRIM_*`。普通管理员使用 `sudo`；入口会降权到安装记录的应用用户，不以 root 运行推理服务：
@@ -251,7 +253,7 @@ curl -fS --max-time 300 http://127.0.0.1:58009/v1/audio/transcriptions \
 
 应得到合法 WAV，随后返回含相近中文内容的转写。Voice 可选 `demo_1_man`、`demo_2_man`、`demo_3_woman`、`demo_4_woman`。首次请求需要加载约 2.5 GB 权重，可能较慢。
 
-若失败，先检查共享 `logs/server.log`、`service-launch.log` 和 `model-download.log`；服务未启动时也能从文件管理查看，不需要先通过 PID 反推目录。
+若失败，先检查共享 `logs/server.log`、`service-launch.log` 和 `model-download.log`（默认不含逐请求记录，需要时按第 2 节打开 `debug_log`）；服务未启动时也能从文件管理查看，不需要先通过 PID 反推目录。
 
 安装、升级或管理命令失败而弹窗只有一句话时，完整报错在共享 `logs/service-error.log`。
 

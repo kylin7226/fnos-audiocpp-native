@@ -208,7 +208,8 @@ def run(p):
         except OSError:
             pass
         config = json.loads((p["data"] / "server.json").read_text(encoding="utf-8"))
-        child = subprocess.Popen([str(p["dest"] / "bin/audiocpp_server"), "--no-ui", "--log",
+        debug = ["--log"] if config.get("debug_log") is True else []
+        child = subprocess.Popen([str(p["dest"] / "bin/audiocpp_server"), "--no-ui", *debug,
                                   "--host", config.get("host", "0.0.0.0"),
                                   "--port", str(p["port"]), "--backend", "vulkan",
                                   "--config", str(p["data"] / "server.json")],

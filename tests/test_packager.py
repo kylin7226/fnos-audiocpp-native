@@ -519,6 +519,17 @@ class Lifecycle(unittest.TestCase):
             service.run(self.p)
         return popen.call_args.kwargs["env"]
 
+    def server_command(self, config):
+        (self.p["data"] / "server.json").write_text(json.dumps(config))
+        with patch.object(service.subprocess, "Popen") as popen:
+            service.run(self.p)
+        return popen.call_args.args[0]
+
+    def test_debug_log_is_off_unless_config_enables_it(self):
+        for config in ({}, {"debug_log": False}, {"debug_log": "true"}):
+            self.assertNotIn("--log", self.server_command(config))
+        self.assertIn("--log", self.server_command({"debug_log": True}))
+
     def test_mesa_shader_cache_points_to_app_var(self):
         env = self.server_env()
         self.assertEqual(env["MESA_GLSL_CACHE_DIR"], str(self.p["var"] / "mesa-cache"))
