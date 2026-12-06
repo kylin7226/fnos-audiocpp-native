@@ -91,7 +91,8 @@ jobs:
           VERSION: ${{ steps.vars.outputs.version }}
         run: |
           sudo chown -R "$(id -u):$(id -g)" dist
-          bash scripts/pack-fpk.sh app dist/app.tgz "$VERSION" x86 dist
+          APP_CHANGELOG="$(python3 tools/changelog.py --summary "$VERSION")" \
+            bash scripts/pack-fpk.sh app dist/app.tgz "$VERSION" x86 dist
           python3 tools/check_payload.py --fpk "dist/audiocpp_${VERSION}_x86.fpk" --version "$VERSION"
       - name: Upload validated artifact
         if: steps.existing.outputs.build != 'false'

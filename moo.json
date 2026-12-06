@@ -20,7 +20,7 @@
       "distributor": "audiocpp-fnos-native",
       "homepage": "https://github.com/0xShug0/audio.cpp",
       "bug_report_url": "https://github.com/kylin7226/fnos-audiocpp-native/issues",
-      "license": "MIT",
+      "license": "Apache-2.0",
       "categories": [
         "AI",
         "实用效率"

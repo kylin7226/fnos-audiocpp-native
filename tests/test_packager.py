@@ -649,6 +649,16 @@ class Syntax(unittest.TestCase):
             with tarfile.open(fileobj=stream) as archive, self.assertRaises(ValueError):
                 check_payload.archive_members(archive)
 
+    def test_changelog_summary_and_section(self):
+        changelog = load("changelog", "tools/changelog.py")
+        text = ("# 更新日志\n\n## 0.9.7-004\n\n旧版。\n\n## 0.9.7-005\n\n首段摘要。\n\n"
+                "- 细节一\n- 细节二\n\n## 0.9.8-000\n\n下一版。\n")
+        self.assertEqual(changelog.summary(text, "0.9.7-005"), "首段摘要。")
+        self.assertEqual(changelog.section(text, "0.9.7-005"), "首段摘要。\n\n- 细节一\n- 细节二")
+        self.assertEqual(changelog.summary(text, "0.9.7-00"), "")
+        self.assertEqual(changelog.section((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), "0.9.7-005").split("\n")[0],
+                         changelog.summary((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), "0.9.7-005"))
+
 
 if __name__ == "__main__":
     unittest.main()

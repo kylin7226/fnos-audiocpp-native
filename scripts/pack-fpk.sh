@@ -26,6 +26,7 @@
 #
 # fnpack 定位：优先用环境变量 FNPACK 指定的可执行文件；否则用 PATH 里的 fnpack；
 # 再否则从 FNPACK_URL（默认官方 v1.3.4）下载到临时目录。
+# 可选环境变量 APP_CHANGELOG：写入 manifest 的单行更新说明（CI 从 CHANGELOG.md 取）。
 # ==============================================================================
 set -euo pipefail
 
@@ -100,6 +101,10 @@ if [[ -n "$PLATFORM" ]]; then
   else
     echo "platform        = ${PLATFORM}" >> "$PROJ/manifest"
   fi
+fi
+# 更新说明：CI 用 tools/changelog.py --summary 取 CHANGELOG.md 首段传入；未提供时不写字段
+if [[ -n "${APP_CHANGELOG:-}" ]]; then
+  printf 'changelog       = %s\n' "$(printf '%s' "$APP_CHANGELOG" | tr '\n\r' '  ')" >> "$PROJ/manifest"
 fi
 
 # 2) 载荷 app/：解开构建产物（bin/etc/assets），再注入桌面入口 ui/

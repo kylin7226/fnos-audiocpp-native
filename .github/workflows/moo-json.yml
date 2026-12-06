@@ -40,6 +40,7 @@ jobs:
       - name: Update moo.json with vendored updater
         run: |
           python3 tools/update_moo_json.py --file moo.json --tag "$TAG" \
+            --changelog "$(python3 tools/changelog.py "${TAG#v}")" \
             --fpk "$FPK_DIR"/*.fpk --keep 2
       - name: Commit if changed
         env:

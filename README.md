@@ -29,7 +29,9 @@ NAS 运行原生进程，不需要 Docker/podman。纯 API 模式 `--no-ui`，�
 - 已被 Moo 索引的附件丢失或哈希变化：明确失败，不偷偷重建同版本。恢复原始附件或使用新修订号。
 - 主分支同步冲突/分支保护：工作流失败并给出注解；下次监听或手动重跑会重新读取索引。
 
-新 Release 先建草稿，tag 绑定本次打包 commit；上传后验证字节一致再公开。构建发布统一排队，所有 Moo 更新按 main 分支串行化。GitHub 的并发组只保留有限待运行任务，漏排时每日监听会再次核对状态。
+新 Release 先建草稿，tag 绑定本次打包 commit；上传后验证字节一致再公开。构建发布统一排队，所有 Moo 更新按 main 分支串行化。
+
+每个修订号在根目录 [CHANGELOG.md](CHANGELOG.md) 有一节（`## X.Y.Z-NNN`）：打包时首段写入应用清单的 `changelog`，Moo 同步时整节写入 `moo.json`。修订号变化时同步改小节标题；没有对应小节的版本不带更新说明。GitHub 的并发组只保留有限待运行任务，漏排时每日监听会再次核对状态。
 
 `GITHUB_TOKEN` 创建的 Release 不会再触发普通 `release` 工作流，所以自动链路使用 `workflow_call`，不依赖二次事件触发。可复用工作流的事件名继承调用方，版本选择通过显式输入识别。
 
@@ -48,14 +50,14 @@ Debian apt 仓库和 conda 包构建号仍可能更新，构建清单用于追�
 
 ## 2. 安装、配置与目录
 
-前提：x86-64 fnOS、可用 Vulkan 驱动与 `/dev/dri/renderD*`、系统 `python3`（3.9+，支持 pidfd）、`curl`。安装前会检查必要命令和 pidfd 支持。
+前提：x86-64 fnOS、Vulkan 1.2 及以上并支持 16 位存储的显卡驱动与 `/dev/dri/renderD*`、系统 `python3`（3.9+，支持 pidfd）、`curl`。安装前会检查必要命令和 pidfd 支持；不满足 Vulkan 要求的显卡会在服务日志里报 `Unsupported device`，不会回退 CPU。
 
-1. 应用中心 → 手动安装 → 选择 `.fpk`。
+1. 应用中心 → 手动安装 → 选择 `.fpk`。包未经飞牛开发者证书签名，系统可能提示“未经验证应用”，核对来源后继续。
 2. 安装脚本预置 VAD/参考音频，将配置放到文件管理 → 应用文件 → **audiocpp/server.json**。
 3. 以应用用户后台下载默认模型，查看共享 `logs/model-download.status`。
 4. 启动应用，执行第 4 节验证，然后连接 HA。
 
-目录概要（具体存储卷由 fnOS 决定）：
+目录概要：
 
 ```text
 /var/apps/audiocpp/
@@ -72,7 +74,9 @@ Debian apt 仓库和 conda 包构建号仍可能更新，构建清单用于追�
 │   └── build-info.json
 ├── etc/runtime.json                # 安装时记录共享目录、应用用户、端口；不是服务配置
 ├── var/audiocpp.pid                 # 管理进程 PID、启动时间和 boot ID
-└── shares/audiocpp/                 # 文件管理中的共享目录
+└── var/mesa-cache/                 # Mesa 着色器缓存
+
+<共享目录>/audiocpp/                 # 文件管理 → 应用文件；实际路径见 diagnose
     ├── server.json                 # 可直接编辑，升级不覆盖
     ├── models/
     ├── voices/
@@ -83,6 +87,8 @@ Debian apt 仓库和 conda 包构建号仍可能更新，构建清单用于追�
         ├── service-launch.log
         └── provision-launch.log
 ```
+
+`/var/apps/audiocpp` 是安装入口，`target`、`etc`、`var`、`tmp`、`home` 是指向存储卷的链接（真机为 `target -> /vol1/@appcenter/audiocpp`、`var -> /vol1/@appdata/audiocpp`，卷号由 fnOS 决定），同一份文件也能从 `/vol1/@appcenter/audiocpp/bin/` 看到；命令统一写 `/var/apps/audiocpp`。
 
 没有共享路径时回退到 `var/data`，实际路径保存在 `etc/runtime.json`，可用 `diagnose` 查看。
 
@@ -188,7 +194,9 @@ shellcheck app/cmd/* scripts/*.sh payload/bin/*.sh
 actionlint
 ```
 
-CI 的 `Check packager` 在 main push/PR 运行，也作为正式构建前置检查。测试覆盖版本边界、发布恢复、模型错误内容/续传/锁、配置迁移、SSH 管理、PID 误判及 Moo 幂等/防降级。
+面向 AI 编程工具的项目约定、实测环境和已踩过的坑见 [AGENTS.md](AGENTS.md)。
+
+CI 的 `Check packager` 在 main push/PR 运行，也作为正式构建前置检查。测试覆盖版本边界、发布恢复、模型错误内容/续传/锁、配置迁移、SSH 管理、PID 误判、更新说明取段及 Moo 幂等/防降级。
 
 本地构建同样必须在 Debian 12 容器中完成，容器只用于构建，不是 NAS 运行依赖：
 
@@ -205,7 +213,7 @@ python3 tools/check_payload.py --fpk dist/audiocpp_0.9.4-003_x86.fpk --version 0
 
 版本仅为示例，实际发布前确认修订号尚未使用。下载工具支持镜像地址 `AUDIOCPP_CONDA_CHANNEL`、`AUDIOCPP_MINICONDA_URL`、`FNPACK_URL`；安装器/fnpack 校验值不会因更换镜像而放宽。
 
-`pack-fpk.sh` 优先使用 `FNPACK` 指定的文件或 PATH 内 fnpack，否则下载官方固定版本；所有入口都会校验同一 SHA256。不要手工拼 tar 替代官方 fnpack。
+`pack-fpk.sh` 优先使用 `FNPACK` 指定的文件或 PATH 内 fnpack，否则下载官方固定版本；所有入口都会校验同一 SHA256。设置 `APP_CHANGELOG` 可把更新说明写入应用清单，CI 自动从 `CHANGELOG.md` 取。不要手工拼 tar 替代官方 fnpack。
 
 fnpack 自 1.3.3 起默认用开发者证书签名，未配置证书时打包失败；本项目通过 Release 和 Moo 分发，不经过开发者中心，因此固定加 `--nosign` 产出无签名包。
 
@@ -213,6 +221,6 @@ fnpack 自 1.3.3 起默认用开发者证书签名，未配置证书时打包失
 
 仓库根 [moo.json](moo.json) 是 [Moo](https://github.com/Blue-Mink/moo) 应用源，用户在 Moo 中添加本仓库地址即可安装/更新。
 
-维护脚本 [tools/update_moo_json.py](tools/update_moo_json.py) 固定随仓库提供，缺失直接失败，不从远程 main 下载执行。同步时核对附件 digest（旧附件缺 digest 时告警并计算本地哈希）、大小、FPK 结构和 manifest 版本；保留最近两版索引，拒绝降级和同版本更换 SHA。
+维护脚本 [tools/update_moo_json.py](tools/update_moo_json.py) 固定随仓库提供，缺失直接失败，不从远程 main 下载执行。同步时核对附件 digest（旧附件缺 digest 时告警并计算本地哈希）、大小、FPK 结构和 manifest 版本，并带入 `CHANGELOG.md` 对应小节；保留最近两版索引，拒绝降级和同版本更换 SHA。
 
 旧 Release 不因索引保留数量而自动删除，可用于手动回退。当前索引只在真正发布成功后更新，不要手改 SHA 或拿预览包覆盖正式版。
