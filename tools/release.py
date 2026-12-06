@@ -39,6 +39,16 @@ def next_revision(base, existing):
     return f"{value:03d}"
 
 
+def upstream_latest():
+    pages = api("repos/0xShug0/audio.cpp/releases?per_page=100", paginate=True)
+    candidates = [r["tag_name"][1:] for page in pages for r in page
+                  if not r["draft"] and not r["prerelease"]
+                  and re.fullmatch(rf"v{BASE_RE}", r["tag_name"])]
+    if not candidates:
+        raise ValueError("未找到标准 X.Y.Z 正式 Release")
+    return max(candidates, key=lambda v: tuple(map(int, v.split("."))))
+
+
 def resolve(env, existing):
     if env.get("CALL_BASE"):
         base, revision, kind = env["CALL_BASE"], env.get("IN_REV", ""), "release"
@@ -46,7 +56,7 @@ def resolve(env, existing):
         base, revision = parse_tag(env["GITHUB_REF"].removeprefix("refs/tags/"))
         kind = "release"
     else:
-        base = validate_base(env.get("IN_REF", "").removeprefix("v"))
+        base = validate_base(env["IN_REF"].removeprefix("v")) if env.get("IN_REF") else upstream_latest()
         revision = env.get("IN_REV") or next_revision(base, existing)
         kind = "preview"
     validate_base(base)
@@ -137,13 +147,7 @@ def detect(repo, in_base, force, existing, index, sha):
         if upstream["draft"] or upstream["prerelease"]:
             raise ValueError("只能构建上游正式 Release")
     else:
-        pages = api("repos/0xShug0/audio.cpp/releases?per_page=100", paginate=True)
-        candidates = [r["tag_name"][1:] for page in pages for r in page
-                      if not r["draft"] and not r["prerelease"]
-                      and re.fullmatch(rf"v{BASE_RE}", r["tag_name"])]
-        if not candidates:
-            raise ValueError("未找到标准 X.Y.Z 正式 Release")
-        base = max(candidates, key=lambda v: tuple(map(int, v.split("."))))
+        base = upstream_latest()
     api(f"repos/0xShug0/audio.cpp/git/ref/tags/v{base}")
     git_tags = set(existing)
     own_pages = api(f"repos/{repo}/releases?per_page=100", paginate=True)

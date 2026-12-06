@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       audiocpp_ref:
-        description: '上游标准正式发布 tag，例如 v0.9.4'
-        default: 'v0.9.4'
+        description: '上游标准正式发布 tag，例如 v0.9.4；留空自动选择最新标准正式 Release'
+        default: ''
       revision:
-        description: '三位修订号；留空使用已有最大修订号加一'
+        description: '三位修订号；留空使用已有最大修订号加一。手动运行只产出 artifact，不发布'
         default: ''
   push:
     tags:
@@ -49,6 +49,7 @@ jobs:
           IN_REF: ${{ inputs.audiocpp_ref }}
           IN_REV: ${{ inputs.revision }}
           CALL_BASE: ${{ inputs.base }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 tools/release.py resolve
       - name: Check existing release without replacing assets
         id: existing

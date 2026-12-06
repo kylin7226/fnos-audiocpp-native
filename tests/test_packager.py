@@ -50,11 +50,23 @@ class Versions(unittest.TestCase):
         self.assertEqual(result["version"], "0.9.4-011")
         self.assertEqual(result["kind"], "preview")
 
+    def test_blank_ref_uses_latest_formal_upstream_release(self):
+        upstream = [[{"tag_name": "v0.9.6", "draft": False, "prerelease": False},
+                     {"tag_name": "v0.9.7-drama", "draft": False, "prerelease": False},
+                     {"tag_name": "v0.9.8", "draft": False, "prerelease": True},
+                     {"tag_name": "v0.9.7", "draft": False, "prerelease": False}]]
+        with patch.object(release, "api", return_value=upstream) as api:
+            result = release.resolve({"IN_REF": ""}, ["v0.9.7-001"])
+        self.assertEqual((result["ref"], result["version"], result["kind"]), ("v0.9.7", "0.9.7-002", "preview"))
+        api.assert_called_once_with("repos/0xShug0/audio.cpp/releases?per_page=100", paginate=True)
+        with patch.object(release, "api", return_value=[[]]), self.assertRaises(ValueError):
+            release.resolve({"IN_REF": ""}, [])
+
     def test_invalid_versions_are_rejected(self):
         for tag in ("v0.9.4", "v0.9.2-drama3-base-small-000", "v01.2.3-001", "v0.9.4-1000", "v0.9.4-0"):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.parse_tag(tag)
-        for base in ("", "0.9.5\nevil=1", "0.9.5;touch x", "0.9.5-beta"):
+        for base in ("0.9.5\nevil=1", "0.9.5;touch x", "0.9.5-beta", "v0.9.5"):
             with self.assertRaises(ValueError):
                 release.resolve({"CALL_BASE": base, "IN_REV": "000"}, [])
         with self.assertRaises(ValueError):
