@@ -4,7 +4,8 @@
 
 ## 项目目标与约束
 
-- 把上游 0xShug0/audio.cpp 的正式 Release 打成飞牛 fnOS 原生 `.fpk`，为 Home Assistant 提供中文 TTS（CosyVoice3）和 STT（SenseVoice）。NAS 直接运行原生二进制，“原生”指不依赖容器。
+- 把上游 0xShug0/audio.cpp 的正式 Release 打成飞牛 fnOS 原生 `.fpk`，为 Home Assistant 提供本地语音能力。NAS 直接运行原生二进制，“原生”指不依赖容器。
+- 默认预置中文 TTS（CosyVoice3）和 STT（SenseVoice）只是当前的起步选择，不是项目定位。引擎带有 161 个模型加载器，用户可以在共享 `server.json` 里登记其他模型，上游每个版本都在增删模型。设计、写文档、改下载器和排查问题时不要把范围限定在这两个模型上。
 - 仅 Vulkan 后端（CUDA 等成熟后再加）；纯 API `--no-ui`，端口 58009。
 - 版本号固定 `X.Y.Z-NNN`，tag 为 `vX.Y.Z-NNN`；只从上游正式 Release 构建，不用 main、pre-release 和专项版本。
 - 产物必须可移植：CI runner 的 CPU 和 NAS 不同，构建固定 `ENGINE_ENABLE_NATIVE_CPU=OFF`、`ENGINE_ENABLE_CPU_ALL_VARIANTS=ON`，不能用 `-march=native`，否则在用户机器上会 SIGILL。
@@ -29,6 +30,9 @@
 - 默认从 ModelScope 下载，可用 `AUDIOCPP_MODEL_SOURCE` 切到 hf、hf-mirror。两个 GGUF 在 HuggingFace 是 Xet 存储，hf-mirror 仍会跳转到海外 CDN，不能当国内加速。
 - SenseVoice 文件 `sensevoice-small-q8-audiocpp-v1.gguf` 的 ModelScope 副本在个人仓库 `callxxa/SenseVoiceSmall-GGUF-audiocpp`，这是需要留意的脆弱点；引擎不认官方的 `sensevoice-small-q8.gguf`。
 - 下载和校验由 `payload/bin/provision-models.py` 完成，锁定内容在 `payload/etc/models.lock.json`。
+- 下载器目前只管理这两个默认模型，其他模型要用户手动下载，做法见 README 的“添加其他模型”。
+- 查某个模型支持什么：上游 `model_specs/<family>.json` 有语言、文件清单和下载仓库，`docs/models/<family>.md` 有用法；包内引擎实际编入的加载器用 `audiocpp_cli --list-loaders` 查。文档里不要复制全量模型列表，会随上游过时。
+- 登记其他模型的通用做法已在包内二进制上验证过一次（Kokoro 加进配置、合成、再由 SenseVoice 回转）；Vulkan 下的其他模型和 NAS 上的表现没有验证过，写文档时要如实区分。
 
 ## 构建配方及原因
 

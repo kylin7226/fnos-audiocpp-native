@@ -2,7 +2,7 @@
 
 在 **Debian 12 / glibc 2.36** 中编译 audio.cpp 的 **Vulkan portable** 版本，用官方 **fnpack 1.3.4** 打包为飞牛 fnOS 可安装的 `.fpk`。
 
-NAS 运行原生进程，不需要 Docker/podman。纯 API 模式 `--no-ui`，默认端口 **58009**，为 Home Assistant 提供中文 TTS（CosyVoice3）和 STT（SenseVoice）。CUDA 不包含在此包中。
+NAS 运行原生进程，不需要 Docker/podman。纯 API 模式 `--no-ui`，默认端口 **58009**，默认配置为 Home Assistant 提供中文 TTS（CosyVoice3）和 STT（SenseVoice），也可以按需添加 audio.cpp 支持的其他模型。CUDA 不包含在此包中。
 
 ## 1. 构建与发布
 
@@ -146,7 +146,76 @@ sudo env AUDIOCPP_MODEL_SOURCE=hf-mirror /var/apps/audiocpp/cmd/main download-mo
 
 离线安装可自行放入上表文件，再运行 `download-models` 校验。校验失败时原文件保留到新文件下载成功；确认旧 `.part` 不再需要后可在停止下载的情况下手动清理。
 
-新安装默认 `keep_tags=false`，适合 HA 获取纯转写文本。升级保留原配置；已有用户若需要此行为，编辑 `zh-asr.default_request_options.keep_tags` 后重启。内存紧张时可按需要设置 `idle_unload_ms`，这里不强制改变已有常驻策略。
+### 添加其他模型
+
+默认的两个模型只是起步配置。包内引擎带有一百多个模型加载器（当前构建为 161 个），可在共享 `server.json` 里登记 audio.cpp 支持的其他 TTS、STT 模型，也可以登记音源分离、降噪、VAD、说话人分离等任务。不同版本支持的模型不同，以引擎和上游文档为准。
+
+1. **查模型**。上游每个模型有一页文档，介绍用途和可用选项：[docs/models](https://github.com/0xShug0/audio.cpp/tree/v0.9.7/docs/models)，TTS 和 ASR 的总览见 [tts.md](https://github.com/0xShug0/audio.cpp/blob/v0.9.7/docs/tts.md)、[asr.md](https://github.com/0xShug0/audio.cpp/blob/v0.9.7/docs/asr.md)。每个模型的下载仓库和文件清单在 [model_specs](https://github.com/0xShug0/audio.cpp/tree/v0.9.7/model_specs) 目录的 `<family>.json` 里。包内引擎实际支持的加载器可以这样列出：
+
+   ```bash
+   sudo -H -u audiocpp /var/apps/audiocpp/target/bin/audiocpp_cli --list-loaders
+   ```
+
+2. **下载模型文件**到共享 `models/` 下，自行下载并核对。`download-models` 只管理表里两个默认模型，不会代下其他模型。上游官方 GGUF 仓库 `audio-cpp/audio.cpp-gguf` 在 ModelScope 有同名副本。多数模型是一个 GGUF；有的需要把整个目录的文件放齐，`path` 指向那个目录。
+
+3. **在 `server.json` 的 `models` 数组追加一个条目**。例如添加一个体积小、自带音色的 Kokoro（路径相对于 `server.json`，即共享目录下的 `models/`）：
+
+   ```json
+   {
+     "id": "kokoro",
+     "family": "kokoro_tts",
+     "path": "models/Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf",
+     "task": "tts",
+     "mode": "offline",
+     "default_voice_preset": {"voice_id": "zf_xiaobei"},
+     "voice_presets": {
+       "xiaobei": {"voice_id": "zf_xiaobei"},
+       "heart": {"voice_id": "af_heart"}
+     },
+     "default_request_options": {"speed": 1.0}
+   }
+   ```
+
+   | 字段 | 含义 |
+   | --- | --- |
+   | `id` | 自己起的模型名，请求里的 `model` 填它，HA 里也填它 |
+   | `family` | 模型族，必须与 `--list-loaders` 列出的名字一致 |
+   | `path` | GGUF 文件，或完整模型目录；相对路径按 `server.json` 所在目录解析 |
+   | `task`、`mode` | 该模型支持的用途和运行模式，见模型文档 |
+   | `default_request_options` | 请求选项的默认值，请求里同名参数可覆盖 |
+   | `voice_presets` | 给 HA 用的音色别名，每个别名指向该模型自带的音色 ID |
+
+4. **重启并验证**。升级不会覆盖 `server.json`，添加的条目会保留。
+
+   ```bash
+   sudo /var/apps/audiocpp/cmd/main restart
+   curl -fsS http://127.0.0.1:58009/v1/models | python3 -m json.tool
+   curl -fS --max-time 300 http://127.0.0.1:58009/v1/audio/speech \
+     -H 'Content-Type: application/json' \
+     -d '{"model":"kokoro","input":"你好，这是额外添加的模型测试。","voice":"xiaobei"}' \
+     -o /tmp/kokoro.wav
+   ```
+
+   HA 里的 TTS 模型名改填新条目的 `id`，音色填 `voice_presets` 里的别名。
+
+几个适合中文场景的候选。Kokoro 的登记方法已在包内二进制上用 CPU 后端跑通过（合成中文、再用 SenseVoice 回转），Vulkan 和 NAS 上未验证；其余几个未在本包上验证，信息来自上游模型规格：
+
+| 模型 | 用途 | 语言 | 下载文件 |
+| --- | --- | --- | --- |
+| Kokoro 82M | 自带 54 个音色的轻量 TTS，按 CPU 推理优化 | 中、英、日等 9 种 | 单个 GGUF，Q8 约 190 MB |
+| Qwen3-TTS | 文本转语音、3 秒声音克隆、音色设计 | 中、英、日等 10 种 | 每种用途各一个 GGUF |
+| IndexTTS2 | 声音克隆，带情感和时长控制 | 中、英等 5 种 | 单个 GGUF |
+| ZipVoice | 中英零样本克隆 | 中、英 | 单个 GGUF |
+| Qwen3-ASR | 多语种识别，支持流式 | 中、英、粤语等 30 种 | 单个 GGUF |
+
+注意事项：
+
+- 下载状态：下载器只认识两个默认模型。添加其他模型后，`download-models` 会把这些条目记为“非锁定的默认模型”并返回失败，`model-download.status` 显示 `failed`。默认模型仍照常校验和下载，服务运行不受影响。
+- 内存：`max_loaded_models` 为 `0` 表示不限常驻数量，模型多了会占满内存，可改为 `1` 让模型轮换常驻。
+- 后端：本包固定 Vulkan，个别模型对 Vulkan 的支持情况看各模型文档。
+- 接口：只有 `tts`、`asr` 类任务走 HA 用的 OpenAI 兼容接口，其他任务要走 `/v1/tasks/run`。
+- 想换掉默认模型时，替换或删除对应的 `zh-tts`、`zh-asr` 条目即可，HA 里的模型名同步修改。
+
 
 ## 4. 服务验证
 
