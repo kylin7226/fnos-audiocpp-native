@@ -36,7 +36,7 @@
 
 ## 构建配方及原因
 
-- Debian 12 容器内用 conda 的 GCC 13.4 和 glibc 2.34 sysroot：bookworm apt 只有 GCC 12，上游需要 GCC 13。
+- Debian 12 容器内用 conda 的 GCC 13.4 和 glibc 2.34 sysroot：上游 CI 用 GCC 13，而 bookworm apt 只有 GCC 12。
 - Vulkan-Headers v1.3.290 装进 conda sysroot：bookworm 的 `libvulkan-dev` 版本太旧。
 - 随包携带 libstdc++、libgcc_s、libgomp，RPATH 为 `$ORIGIN`；`tools/check_payload.py` 检查所有 ELF 的 GLIBC 要求不高于 2.36。
 - 国内网络：apt、Miniconda、conda-forge 换清华镜像，否则 apt 可能长时间停滞。已有环境变量 `AUDIOCPP_CONDA_CHANNEL`、`AUDIOCPP_MINICONDA_URL`、`FNPACK_URL`。

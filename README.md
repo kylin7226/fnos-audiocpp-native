@@ -216,7 +216,6 @@ sudo env AUDIOCPP_MODEL_SOURCE=hf-mirror /var/apps/audiocpp/cmd/main download-mo
 - 接口：只有 `tts`、`asr` 类任务走 HA 用的 OpenAI 兼容接口，其他任务要走 `/v1/tasks/run`。
 - 想换掉默认模型时，替换或删除对应的 `zh-tts`、`zh-asr` 条目即可，HA 里的模型名同步修改。
 
-
 ## 4. 服务验证
 
 以下在 NAS SSH 执行，远程客户端将 `127.0.0.1` 换为 NAS IP。
