@@ -30,21 +30,9 @@
       "icon_url": "https://raw.githubusercontent.com/kylin7226/fnos-audiocpp-native/main/app/ICON_256.PNG",
       "readme_url": "https://raw.githubusercontent.com/kylin7226/fnos-audiocpp-native/main/README.md",
       "download_count": 0,
-      "version": "0.9.7-003",
+      "version": "0.9.7-004",
       "changelog": "",
       "releases": {
-        "0.9.5-000": {
-          "packages": {
-            "x86": {
-              "download_url": "https://github.com/kylin7226/fnos-audiocpp-native/releases/download/v0.9.5-000/audiocpp_0.9.5-000_x86.fpk",
-              "sha256": "4b3998f4539767f8a5fe0d72661c8990195ef519c4df1afe94358810d32923d7",
-              "size": 102981289,
-              "size_mb": 98.21
-            }
-          },
-          "changelog": "",
-          "updated_at": "2026-11-15T20:22:23+08:00"
-        },
         "0.9.7-003": {
           "packages": {
             "x86": {
@@ -56,10 +44,22 @@
           },
           "changelog": "",
           "updated_at": "2026-12-06T10:32:29+08:00"
+        },
+        "0.9.7-004": {
+          "packages": {
+            "x86": {
+              "download_url": "https://github.com/kylin7226/fnos-audiocpp-native/releases/download/v0.9.7-004/audiocpp_0.9.7-004_x86.fpk",
+              "sha256": "4bb247306b0294644c8cc9c15b838361526b5175374ad0cca1cf3b57fc0275d3",
+              "size": 106931269,
+              "size_mb": 101.98
+            }
+          },
+          "changelog": "",
+          "updated_at": "2026-12-06T11:25:07+08:00"
         }
       },
-      "download_url": "https://github.com/kylin7226/fnos-audiocpp-native/releases/download/v0.9.7-003/audiocpp_0.9.7-003_x86.fpk",
-      "sha256": "dd60c53f0ebfe178fec74d19f08cf784d6ea0a3d4a942b29bfa0c1572ecc3f65"
+      "download_url": "https://github.com/kylin7226/fnos-audiocpp-native/releases/download/v0.9.7-004/audiocpp_0.9.7-004_x86.fpk",
+      "sha256": "4bb247306b0294644c8cc9c15b838361526b5175374ad0cca1cf3b57fc0275d3"
     }
   }
 }
