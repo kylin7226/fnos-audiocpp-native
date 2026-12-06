@@ -10,7 +10,7 @@ on:
         required: false
         default: ''
       force:
-        description: '递增修订号重新构建，不替换已有附件'
+        description: '强制编译：无论上游是否有更新、是否已发布，都用下一个修订号重新编译并发布（不覆盖已有附件）'
         type: boolean
         default: false
 
@@ -43,6 +43,7 @@ jobs:
         run: python3 tools/release.py detect
 
   build-release:
+    name: Build, publish and update Moo
     needs: check
     if: needs.check.outputs.action == 'build'
     uses: ./.github/workflows/build-fpk.yml
@@ -51,6 +52,7 @@ jobs:
       revision: ${{ needs.check.outputs.rev }}
 
   repair-moo:
+    name: Publish existing package and update Moo (no build)
     needs: check
     if: needs.check.outputs.action == 'sync'
     uses: ./.github/workflows/moo-json.yml
