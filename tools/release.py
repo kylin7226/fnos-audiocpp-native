@@ -119,6 +119,10 @@ def download_asset(repo, tag, asset, directory):
 
 def release(repo, tag):
     result = api(f"repos/{repo}/releases/tags/{tag}", optional=True)
+    if result is None:
+        # 草稿只出现在列表接口中，按 tag 查询返回 404。
+        pages = api(f"repos/{repo}/releases?per_page=100", paginate=True)
+        result = next((item for page in pages for item in page if item["tag_name"] == tag), None)
     if result and result["prerelease"]:
         raise ValueError(f"{tag} 是预发布，拒绝作为正式包处理")
     return result
@@ -220,6 +224,8 @@ def publish(repo, tag, sha, directory):
         subprocess.run(["gh", "release", "upload", tag, str(expected), "--repo", repo], check=True)
         current = release(repo, tag)
         asset = asset_for(current, tag)
+        if not asset:
+            raise ValueError(f"{tag} 上传后未找到可用附件，拒绝发布")
         with tempfile.TemporaryDirectory() as tmp:
             path, digest = download_asset(repo, tag, asset, Path(tmp))
             check_payload.check_fpk(path, tag[1:])

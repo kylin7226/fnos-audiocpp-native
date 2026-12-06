@@ -166,6 +166,65 @@ class Publication(unittest.TestCase):
             result = release.detect("owner/repo", "", "false", [], {}, "sha")
         self.assertEqual(result["base"], "0.9.6")
 
+    def test_draft_tag_lookup_falls_back_to_release_list(self):
+        self.current["draft"] = True
+        calls = []
+        def fake(endpoint, optional=False, paginate=False):
+            calls.append((endpoint, optional, paginate))
+            return [[self.current]] if paginate else None
+        with patch.object(release, "api", side_effect=fake):
+            self.assertIs(release.release("owner/repo", self.tag), self.current)
+        self.assertEqual(calls, [(f"repos/owner/repo/releases/tags/{self.tag}", True, False),
+                                  ("repos/owner/repo/releases?per_page=100", False, True)])
+        with patch.object(release, "api", side_effect=[None, [[]]]):
+            self.assertIsNone(release.release("owner/repo", "v0.9.5-001"))
+        self.current["prerelease"] = True
+        with patch.object(release, "api", side_effect=fake), self.assertRaises(ValueError):
+            release.release("owner/repo", self.tag)
+
+    def test_tag_lookup_skips_list_for_published_release(self):
+        with patch.object(release, "api", return_value=self.current) as api:
+            self.assertIs(release.release("owner/repo", self.tag), self.current)
+        api.assert_called_once_with(f"repos/owner/repo/releases/tags/{self.tag}", optional=True)
+
+    def test_freshly_created_draft_is_verified_then_published(self):
+        self.current["draft"] = True
+        pages = [[]]
+        self.asset.update(size=7, digest="sha256:" + hashlib.sha256(b"payload").hexdigest())
+        def fake(endpoint, optional=False, paginate=False):
+            return pages if paginate else None
+        def run(command, **kwargs):
+            if command[:3] == ["gh", "release", "upload"]:
+                pages[0].append(self.current)
+            if command[:3] == ["gh", "release", "download"]:
+                Path(command[command.index("--dir") + 1], self.asset["name"]).write_bytes(b"payload")
+            return subprocess.CompletedProcess(command, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / self.asset["name"]).write_bytes(b"payload")
+            with patch.object(release, "api", side_effect=fake), \
+                    patch.object(release.subprocess, "run", side_effect=run) as commands, \
+                    patch.object(check_payload, "check_fpk") as verify:
+                release.publish("owner/repo", self.tag, "sha", Path(tmp))
+        verify.assert_called_once()
+        self.assertEqual(pages[0], [self.current])
+        self.assertEqual(commands.call_args_list[-1].args[0],
+                         ["gh", "release", "edit", self.tag, "--repo", "owner/repo", "--draft=false"])
+
+    def test_unreadable_upload_is_not_published(self):
+        def fake(endpoint, optional=False, paginate=False):
+            return [[]] if paginate else None
+        def run(command, **kwargs):
+            return subprocess.CompletedProcess(command, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / self.asset["name"]).write_bytes(b"payload")
+            with patch.object(release, "api", side_effect=fake), \
+                    patch.object(release.subprocess, "run", side_effect=run) as commands, \
+                    patch.object(release, "download_asset") as download, self.assertRaises(ValueError):
+                release.publish("owner/repo", self.tag, "sha", Path(tmp))
+        download.assert_not_called()
+        self.assertEqual([call.args[0][:3] for call in commands.call_args_list],
+                         [["gh", "release", "create"], ["gh", "release", "upload"]])
+
     def test_published_asset_is_never_uploaded_again(self):
         with patch.object(release, "release", return_value=self.current), patch.object(release.subprocess, "run") as run:
             release.publish("owner/repo", self.tag, "sha", Path("missing"))
