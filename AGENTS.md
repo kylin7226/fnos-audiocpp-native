@@ -30,9 +30,9 @@
 - 默认从 ModelScope 下载，可用 `AUDIOCPP_MODEL_SOURCE` 切到 hf、hf-mirror。两个 GGUF 在 HuggingFace 是 Xet 存储，hf-mirror 仍会跳转到海外 CDN，不能当国内加速。
 - SenseVoice 文件 `sensevoice-small-q8-audiocpp-v1.gguf` 的 ModelScope 副本在个人仓库 `callxxa/SenseVoiceSmall-GGUF-audiocpp`，这是需要留意的脆弱点；引擎不认官方的 `sensevoice-small-q8.gguf`。
 - 下载和校验由 `payload/bin/provision-models.py` 完成，锁定内容在 `payload/etc/models.lock.json`。
-- 下载器目前只管理这两个默认模型，其他模型要用户手动下载，做法见 README 的“添加其他模型”。
+- 下载器按 `server.json` 办：两个默认模型按包内锁定的 SHA256 校验；写了 `download` 来源的模型先向源站 API 取大小和 SHA256，再下载校验，查不到就换源，不做无校验下载；其他条目不管理也不报错。只支持单个 GGUF 文件，整目录的模型包不在范围内。用法见 README 的“添加其他模型”。
 - 查某个模型支持什么：上游 `model_specs/<family>.json` 有语言、文件清单和下载仓库，`docs/models/<family>.md` 有用法；包内引擎实际编入的加载器用 `audiocpp_cli --list-loaders` 查。文档里不要复制全量模型列表，会随上游过时。
-- 登记其他模型的通用做法已在包内二进制上验证过一次（Kokoro 加进配置、合成、再由 SenseVoice 回转）；Vulkan 下的其他模型和 NAS 上的表现没有验证过，写文档时要如实区分。
+- 登记和自动下载其他模型的做法已在包内二进制上验证过（Kokoro 从 ModelScope 下载校验，CPU 和 Vulkan 后端各合成一次）。测试机的显卡与 NAS 不同，NAS 上没有验证过，写文档时要如实区分。
 
 ## 构建配方及原因
 

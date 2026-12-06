@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 from unittest.mock import patch
 
 
@@ -284,6 +285,20 @@ class Downloads(unittest.TestCase):
                 if self.path.startswith("/missing/"):
                     self.send_error(404)
                     return
+                if "/api/" in self.path:
+                    path = urllib.parse.urlparse(self.path).path
+                    digest = "" if path.startswith("/nohash/") else hashlib.sha256(cls.content).hexdigest()
+                    if path.endswith("/repo/files"):
+                        body = json.dumps({"Code": 200, "Data": {"Files": [
+                            {"Path": "dir/file.gguf", "Size": len(cls.content), "Sha256": digest}]}}).encode()
+                    else:
+                        body = json.dumps([{"path": "dir/file.gguf", "size": len(cls.content),
+                                             "lfs": {"oid": digest}}]).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 body = b"<html>not a model</html>" if self.path.startswith("/html/") else cls.content
                 start = int(self.headers["Range"][6:-1]) if self.headers.get("Range") else 0
                 self.send_response(206 if start else 200)
@@ -379,11 +394,84 @@ class Downloads(unittest.TestCase):
             self.assertEqual(self.run_download(), 75)
         self.assertEqual((self.root / "logs/model-download.status").read_text(), "running\n")
 
-    def test_custom_filename_is_not_downloaded_as_default(self):
+    def test_default_family_with_other_filename_is_not_downloaded(self):
         self.config.write_text(json.dumps({"models": [{"family": "cosyvoice3", "path": "custom.gguf"}]}))
-        self.assertEqual(self.run_download(), 1)
+        self.assertEqual(self.run_download(), 0)
+        self.assertEqual((self.root / "logs/model-download.status").read_text(), "done\n")
         self.assertEqual(self.requests, [])
         self.assertFalse((self.root / "custom.gguf").exists())
+
+    def use_download_block(self, **extra):
+        entry = {"id": "extra", "family": "kokoro_tts", "path": "models/dir/file.gguf", "task": "tts",
+                 "download": {"repo": "org/repo", "file": "dir/file.gguf", **extra}}
+        self.config.write_text(json.dumps({"models": [entry]}))
+        self.dest = self.root / "models/dir/file.gguf"
+        self.sidecar = self.root / "models/dir/file.gguf.source.json"
+        self.env.update({"AUDIOCPP_MS_BASE_URL": self.base + "/models",
+                         "AUDIOCPP_HF_BASE_URL": self.base + "/hf",
+                         "AUDIOCPP_HF_MIRROR_BASE_URL": self.base + "/hf"})
+
+    def test_download_block_without_source_is_left_to_user(self):
+        entry = {"id": "extra", "family": "kokoro_tts", "path": "models/dir/file.gguf"}
+        self.config.write_text(json.dumps({"models": [entry]}))
+        self.assertEqual(self.run_download(), 0)
+        self.assertEqual((self.root / "logs/model-download.status").read_text(), "done\n")
+        self.assertEqual(self.requests, [])
+        self.assertFalse((self.root / "models/dir").exists())
+
+    def test_download_block_pinned_in_config(self):
+        self.use_download_block(sha256=hashlib.sha256(self.content).hexdigest().upper(), size=len(self.content))
+        self.assertEqual(self.run_download(), 0)
+        self.assertEqual(self.dest.read_bytes(), self.content)
+        self.assertEqual(self.requests, [("/models/org/repo/resolve/master/dir/file.gguf", None)])
+        self.assertFalse(self.sidecar.exists())
+
+    def test_download_block_uses_source_hash_and_remembers_it(self):
+        self.use_download_block()
+        self.assertEqual(self.run_download(), 0)
+        self.assertEqual(self.dest.read_bytes(), self.content)
+        self.assertEqual(self.requests[0][0].split("?")[0], "/api/v1/models/org/repo/repo/files")
+        self.assertEqual(self.requests[1], ("/models/org/repo/resolve/master/dir/file.gguf", None))
+        self.assertEqual(json.loads(self.sidecar.read_text())["sha256"], hashlib.sha256(self.content).hexdigest())
+        self.requests.clear()
+        self.assertEqual(self.run_download(), 0)
+        self.assertEqual(self.requests, [])
+        self.dest.write_bytes(b"GGUFtampered")
+        self.assertEqual(self.run_download(), 0)
+        self.assertEqual(self.dest.read_bytes(), self.content)
+        self.assertTrue(any("resolve/" in path for path, _ in self.requests))
+
+    def test_download_block_falls_back_to_hf_api_for_hash(self):
+        self.use_download_block()
+        self.env["AUDIOCPP_MS_BASE_URL"] = self.base + "/missing/models"
+        self.assertEqual(self.run_download(), 0)
+        self.assertEqual(self.dest.read_bytes(), self.content)
+        self.assertEqual(self.requests[0][0], "/missing/api/v1/models/org/repo/repo/files?Revision=master&Root=dir")
+        self.assertEqual(self.requests[1][0], "/hf/api/models/org/repo/tree/main/dir")
+        self.assertEqual(self.requests[-2:], [("/missing/models/org/repo/resolve/master/dir/file.gguf", None),
+                                              ("/hf/org/repo/resolve/main/dir/file.gguf", None)])
+
+    def test_download_block_never_downloads_without_hash(self):
+        self.use_download_block()
+        self.env.update({"AUDIOCPP_MS_BASE_URL": self.base + "/nohash/models",
+                         "AUDIOCPP_HF_BASE_URL": self.base + "/missing",
+                         "AUDIOCPP_HF_MIRROR_BASE_URL": self.base + "/missing"})
+        self.assertEqual(self.run_download(), 1)
+        self.assertEqual((self.root / "logs/model-download.status").read_text(), "failed\n")
+        self.assertFalse(self.dest.exists())
+        self.assertFalse(any("resolve/" in path for path, _ in self.requests))
+
+    def test_download_block_with_incomplete_pin_fails(self):
+        self.use_download_block(sha256=hashlib.sha256(self.content).hexdigest())
+        self.assertEqual(self.run_download(), 1)
+        self.assertEqual(self.requests, [])
+
+    def test_download_block_with_unsafe_source_fails(self):
+        self.use_download_block()
+        self.config.write_text(json.dumps({"models": [{"family": "kokoro_tts", "path": "models/x.gguf", "download":
+            {"repo": "org/repo", "file": "../../etc/passwd"}}]}))
+        self.assertEqual(self.run_download(), 1)
+        self.assertEqual(self.requests, [])
 
 
 class Lifecycle(unittest.TestCase):

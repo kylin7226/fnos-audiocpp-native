@@ -54,7 +54,7 @@ Debian apt 仓库和 conda 包构建号仍可能更新，构建清单用于追�
 
 1. 应用中心 → 手动安装 → 选择 `.fpk`。包未经飞牛开发者证书签名，系统可能提示“未经验证应用”，核对来源后继续。
 2. 安装脚本预置 VAD/参考音频，将配置放到文件管理 → 应用文件 → **audiocpp/server.json**。
-3. 以应用用户后台下载默认模型，查看共享 `logs/model-download.status`。
+3. 以应用用户在后台下载 `server.json` 里登记的模型，查看共享 `logs/model-download.status`。
 4. 启动应用，执行第 4 节验证，然后连接 HA。
 
 目录概要：
@@ -126,14 +126,15 @@ sudo /var/apps/audiocpp/cmd/main download-models
 
 下载器使用 curl 传输、Python 标准库解析配置与校验：
 
-- HF 地址锁定 commit；ModelScope 文件必须匹配同一锁定哈希。
+- 两个默认模型的 HF 地址锁定 commit；ModelScope 文件必须匹配同一锁定哈希。
 - 校验大小、GGUF 文件头与完整 SHA256，通过后原子替换；已有文件也校验，不把零字节/HTML 当成功。
 - `.part` 按来源 URL 与内容哈希隔离；同源可续传，不跨源拼接旧字节。旧版无来源标记的 `.part` 不复用、不自动删除。
 - 同一配置及模型目标有互斥锁；并发调用返回 `75`，不覆盖正在运行任务的状态。
 - 下载失败返回非零，状态为 `failed`；安装允许后台下载稍后失败，但目录、配置或预置资产初始化失败会阻止安装。
-- 仅自动管理锁定的默认 family/文件名；不向自定义模型文件名写入默认模型。自定义模型应手动下载和验证，自动下载器会明确报告不支持。
+- 自动管理两个默认模型和配置里写了 `download` 来源的模型（写法见下一小节）；其他条目不由下载器管理，只记一条提示，不算失败。不会向自定义文件名写入默认模型。
+- 默认模型按包内锁定的大小和 SHA256 校验。带 `download` 的模型先向源站查询官方大小和 SHA256，下载后按同样标准校验，查不到就换下一个源，不做无校验下载。首次下载的哈希记在模型旁的 `<文件名>.source.json`，以后按它校验，离线也能确认。
 - 相对 `models[].path` 与上游一致，按 **server.json 所在目录**解析，不是按 `models_root` 拼接。
-- `done` 表示默认模型校验完成，不表示 GPU 或模型推理已经验证。
+- `done` 表示受管理的模型校验完成，不表示 GPU 或模型推理已经验证。
 
 临时切换源后前台重试：
 
@@ -156,7 +157,7 @@ sudo env AUDIOCPP_MODEL_SOURCE=hf-mirror /var/apps/audiocpp/cmd/main download-mo
    sudo -H -u audiocpp /var/apps/audiocpp/target/bin/audiocpp_cli --list-loaders
    ```
 
-2. **下载模型文件**到共享 `models/` 下，自行下载并核对。`download-models` 只管理表里两个默认模型，不会代下其他模型。上游官方 GGUF 仓库 `audio-cpp/audio.cpp-gguf` 在 ModelScope 有同名副本。多数模型是一个 GGUF；有的需要把整个目录的文件放齐，`path` 指向那个目录。
+2. **写明下载来源**。上游官方 GGUF 仓库 `audio-cpp/audio.cpp-gguf` 在 ModelScope 有同名副本，国内下载较快。在条目里加一个 `download` 块，之后 `download-models` 会自动下载并校验，不用手工放文件。
 
 3. **在 `server.json` 的 `models` 数组追加一个条目**。例如添加一个体积小、自带音色的 Kokoro（路径相对于 `server.json`，即共享目录下的 `models/`）：
 
@@ -167,6 +168,10 @@ sudo env AUDIOCPP_MODEL_SOURCE=hf-mirror /var/apps/audiocpp/cmd/main download-mo
      "path": "models/Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf",
      "task": "tts",
      "mode": "offline",
+     "download": {
+       "repo": "audio-cpp/audio.cpp-gguf",
+       "file": "Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf"
+     },
      "default_voice_preset": {"voice_id": "zf_xiaobei"},
      "voice_presets": {
        "xiaobei": {"voice_id": "zf_xiaobei"},
@@ -182,12 +187,16 @@ sudo env AUDIOCPP_MODEL_SOURCE=hf-mirror /var/apps/audiocpp/cmd/main download-mo
    | `family` | 模型族，必须与 `--list-loaders` 列出的名字一致 |
    | `path` | GGUF 文件，或完整模型目录；相对路径按 `server.json` 所在目录解析 |
    | `task`、`mode` | 该模型支持的用途和运行模式，见模型文档 |
+   | `download` | 下载来源：`repo`（组织/仓库）和 `file`（仓库内路径），照抄上游 `model_specs/<family>.json` 里该模型的 `download.repo` 和 `files`；可选 `revision`、`sha256`、`size` |
    | `default_request_options` | 请求选项的默认值，请求里同名参数可覆盖 |
    | `voice_presets` | 给 HA 用的音色别名，每个别名指向该模型自带的音色 ID |
 
-4. **重启并验证**。升级不会覆盖 `server.json`，添加的条目会保留。
+   `download` 只支持单个 GGUF 文件。需要整目录的模型包（`files` 列了很多文件的 safetensors 包）要自己下载到 `models/` 下，不写 `download`，下载器不管理它。
+
+4. **下载、重启并验证**。升级不会覆盖 `server.json`，添加的条目会保留。
 
    ```bash
+   sudo /var/apps/audiocpp/cmd/main download-models
    sudo /var/apps/audiocpp/cmd/main restart
    curl -fsS http://127.0.0.1:58009/v1/models | python3 -m json.tool
    curl -fS --max-time 300 http://127.0.0.1:58009/v1/audio/speech \
@@ -198,7 +207,7 @@ sudo env AUDIOCPP_MODEL_SOURCE=hf-mirror /var/apps/audiocpp/cmd/main download-mo
 
    HA 里的 TTS 模型名改填新条目的 `id`，音色填 `voice_presets` 里的别名。
 
-几个适合中文场景的候选。Kokoro 的登记方法已在包内二进制上用 CPU 后端跑通过（合成中文、再用 SenseVoice 回转），Vulkan 和 NAS 上未验证；其余几个未在本包上验证，信息来自上游模型规格：
+几个适合中文场景的候选。Kokoro 的登记和自动下载已在包内二进制上跑通过：从 ModelScope 下载并校验，用 CPU 和 Vulkan 后端各合成一次。测试机的显卡与 NAS 不同，NAS 上未验证；其余几个未在本包上验证，信息来自上游模型规格：
 
 | 模型 | 用途 | 语言 | 下载文件 |
 | --- | --- | --- | --- |
@@ -210,11 +219,11 @@ sudo env AUDIOCPP_MODEL_SOURCE=hf-mirror /var/apps/audiocpp/cmd/main download-mo
 
 注意事项：
 
-- 下载状态：下载器只认识两个默认模型。添加其他模型后，`download-models` 会把这些条目记为“非锁定的默认模型”并返回失败，`model-download.status` 显示 `failed`。默认模型仍照常校验和下载，服务运行不受影响。
+- 下载：带 `download` 块的模型由 `download-models` 下载和校验，只支持单个 GGUF 文件，整目录的模型包要自己下载。没写 `download` 的条目下载器不管理，也不算失败。这些模型的哈希是下载时从源站取的，不像默认模型那样锁在包里；要固定版本就在 `download` 里写 `sha256` 和 `size`。
 - 内存：`max_loaded_models` 为 `0` 表示不限常驻数量，模型多了会占满内存，可改为 `1` 让模型轮换常驻。
 - 后端：本包固定 Vulkan，个别模型对 Vulkan 的支持情况看各模型文档。
 - 接口：只有 `tts`、`asr` 类任务走 HA 用的 OpenAI 兼容接口，其他任务要走 `/v1/tasks/run`。
-- 想换掉默认模型时，替换或删除对应的 `zh-tts`、`zh-asr` 条目即可，HA 里的模型名同步修改。
+- 想换掉默认模型时，替换或删除对应的 `zh-tts`、`zh-asr` 条目，HA 里的模型名同步修改；被删掉的模型不再由下载器管理。
 
 ## 4. 服务验证
 
