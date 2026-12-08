@@ -39,7 +39,7 @@ jobs:
       tag_name: ${{ steps.vars.outputs.tag_name }}
     steps:
       - name: Checkout packager repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -68,7 +68,7 @@ jobs:
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert not d["draft"] and not d["prerelease"], "upstream is not a formal release"' "$RUNNER_TEMP/upstream-release.json"
       - name: Checkout audio.cpp source
         if: steps.existing.outputs.build != 'false'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: 0xShug0/audio.cpp
           ref: ${{ steps.vars.outputs.ref }}
@@ -100,7 +100,7 @@ jobs:
           python3 tools/check_payload.py --fpk "dist/audiocpp_${VERSION}_x86.fpk" --version "$VERSION"
       - name: Upload validated artifact
         if: steps.existing.outputs.build != 'false'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: audiocpp-fnos-fpk-${{ steps.vars.outputs.version }}
           path: dist/*.fpk

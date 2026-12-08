@@ -30,7 +30,7 @@ jobs:
       FPK_DIR: ${{ github.workspace }}/release-assets
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
       - name: Validate tag and download verified FPK
