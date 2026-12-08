@@ -75,6 +75,10 @@ jobs:
           path: audio.cpp-src
           fetch-depth: 1
           persist-credentials: false
+      - name: Report upstream drift
+        if: steps.existing.outputs.build != 'false'
+        continue-on-error: true
+        run: python3 tools/upstream_drift.py audio.cpp-src
       - name: Build and smoke-test in Debian 12
         if: steps.existing.outputs.build != 'false'
         env:

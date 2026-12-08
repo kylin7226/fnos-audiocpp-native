@@ -40,6 +40,7 @@
 - Vulkan-Headers v1.3.290 装进 conda sysroot：bookworm 的 `libvulkan-dev` 版本太旧。
 - 随包携带 libstdc++、libgcc_s、libgomp，RPATH 为 `$ORIGIN`；`tools/check_payload.py` 检查所有 ELF 的 GLIBC 要求不高于 2.36。
 - 国内网络：apt、Miniconda、conda-forge 换清华镜像，否则 apt 可能长时间停滞。已有环境变量 `AUDIOCPP_CONDA_CHANNEL`、`AUDIOCPP_MINICONDA_URL`、`FNPACK_URL`。
+- 构建前 `tools/upstream_drift.py` 把上游源码和本仓库逐项对比，结果写进任务摘要：编译开关、系统依赖、资源路径和构建目标、默认模型的文件名与仓库、模板里的模型族和配置项。它只报告，不修改参数，也不拦构建。报告里有需要处理的条目时，按条目改 `scripts/build-audiocpp.sh`、`payload/etc/models.lock.json` 或模板。体检查不到模型哈希、依赖在 Debian 12 上能否安装、服务器命令行参数的变化。
 
 ## 打包与发布规则
 

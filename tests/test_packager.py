@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import release
 import check_payload
+import upstream_drift
 
 
 def load(name, path):
@@ -802,6 +803,166 @@ class BuildMetadata(unittest.TestCase):
             self.assertEqual(info["packager_sha"], expected)
             self.assertEqual(info["version"], "0.9.5-002")
             self.assertEqual((stage / "licenses/audio.cpp/LICENSE").read_text(), "fixture license")
+
+
+class UpstreamDrift(unittest.TestCase):
+    BUILD = """#!/usr/bin/env bash
+apt-get install -y --no-install-recommends \\
+    cmake make glslc
+cmake -S "$SRC_DIR" -B "$SRC_DIR/build" \\
+    -DCMAKE_BUILD_TYPE=Release -DAUDIOCPP_VERSION="${AUDIOCPP_VERSION:-dev}" \\
+    -DENGINE_ENABLE_CUDA=OFF -DENGINE_ENABLE_VULKAN=ON -DENGINE_ENABLE_OPENMP=ON \\
+    -DAUDIOCPP_DEPLOYMENT_BUILD=ON
+cmake --build "$SRC_DIR/build" --target audiocpp_server --target audiocpp_cli
+cp "$SRC_DIR/build/bin/$binary" "$STAGE/bin/"
+cp "$SRC_DIR/assets/framework/models/silero_vad/silero_vad_16k.safetensors" "$STAGE/"
+cp -a "$SRC_DIR/webui/native/demo_voices/." "$STAGE/assets/demo_voices/"
+"""
+    CMAKE = """cmake_minimum_required(VERSION 3.14)
+set(AUDIOCPP_VERSION "dev" CACHE STRING "audio.cpp version string")
+option(ENGINE_ENABLE_CUDA "cuda" OFF)
+option(ENGINE_ENABLE_VULKAN "vulkan" ON)
+option(ENGINE_ENABLE_OPENMP "openmp" ON)
+option(AUDIOCPP_DEPLOYMENT_BUILD "deployment" OFF)
+add_executable(audiocpp_server app/server/main.cpp)
+add_executable(audiocpp_cli app/cli/main.cpp)
+"""
+    WORKFLOW = """name: release
+env:
+  CMAKE_ARGS: "-DAUDIOCPP_DEPLOYMENT_BUILD=ON"
+jobs:
+  windows:
+    steps:
+      - run: cmake -S . -B build -DENGINE_ENABLE_CUDA=ON
+  linux-vulkan-portable:
+    name: Ubuntu x64 (Vulkan portable)
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake make glslc
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\
+            -DENGINE_ENABLE_CUDA=OFF -DENGINE_ENABLE_VULKAN=ON \\
+            -DENGINE_ENABLE_OPENMP=ON -DAUDIOCPP_VERSION=0.9.7
+"""
+    SPEC = {
+        "status": "supported",
+        "tasks": ["tts"],
+        "modes": ["offline"],
+        "options": {"request": [{"name": "instruct"}], "session": [{"name": "weight_type"}]},
+        "packages": [{"default": True, "files": ["Family-GGUF/family-q8_0.gguf"],
+                      "download": {"repo": "audio-cpp/audio.cpp-gguf"}}],
+    }
+    LOCK = {"family": {"filename": "family-q8_0.gguf",
+                       "hf": "audio-cpp/audio.cpp-gguf/resolve/abc/Family-GGUF/family-q8_0.gguf"}}
+    TEMPLATE = {"default_session_options": {"family.weight_type": "q8_0"},
+                "models": [{"family": "family", "task": "tts", "mode": "offline",
+                            "default_request_options": {"instruct": "x"}}]}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="audiocpp-drift-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.repo, self.src = self.root / "repo", self.root / "upstream"
+        for folder in ("scripts", "payload/bin", "payload/etc"):
+            (self.repo / folder).mkdir(parents=True)
+        for folder in (".github/workflows", "assets/framework/models/silero_vad",
+                       "webui/native/demo_voices", "model_specs"):
+            (self.src / folder).mkdir(parents=True)
+        self.write("scripts/build-audiocpp.sh", self.BUILD)
+        self.write("payload/etc/models.lock.json", json.dumps(self.LOCK))
+        self.write("payload/etc/server.json.template", json.dumps(self.TEMPLATE))
+        self.write("payload/bin/service.py", "VOICE = 'demo_1_man.wav'\n")
+        self.write(".github/workflows/release.yml", self.WORKFLOW)
+        self.write("CMakeLists.txt", self.CMAKE)
+        self.write("model_specs/family.json", json.dumps(self.SPEC))
+        self.write("assets/framework/models/silero_vad/silero_vad_16k.safetensors", "x")
+        self.write("webui/native/demo_voices/demo_1_man.wav", "x")
+
+    def write(self, name, text):
+        (self.src if not name.startswith(("scripts", "payload")) else self.repo).joinpath(name).write_text(text)
+
+    def rewrite(self, name, old, new):
+        path = self.repo / name if name.startswith(("scripts", "payload")) else self.src / name
+        text = path.read_text()
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new))
+
+    def test_matching_tree_has_nothing_to_report(self):
+        self.assertEqual(upstream_drift.report(self.src, self.repo), ["未发现差异。"])
+
+    def test_reports_flag_upstream_no_longer_declares(self):
+        self.rewrite("CMakeLists.txt", 'option(ENGINE_ENABLE_OPENMP "openmp" ON)\n', "")
+        self.assertIn("[编译开关] 上游已不再声明 ENGINE_ENABLE_OPENMP", upstream_drift.report(self.src, self.repo))
+
+    def test_reports_new_upstream_flag_and_known_difference(self):
+        self.rewrite(".github/workflows/release.yml", "-DENGINE_ENABLE_OPENMP=ON",
+                     "-DENGINE_ENABLE_OPENMP=ON -DENGINE_ENABLE_NEW=ON -DENGINE_ENABLE_CUDA_GRAPHS=ON")
+        report = upstream_drift.report(self.src, self.repo)
+        self.assertIn("[编译开关] 上游传了而本包未传 ENGINE_ENABLE_NEW=ON", report)
+        self.assertTrue(any(line.startswith("[编译开关] 已知差异 ENGINE_ENABLE_CUDA_GRAPHS ") for line in report))
+
+    def test_reports_different_value_but_not_the_version(self):
+        self.rewrite(".github/workflows/release.yml", "-DENGINE_ENABLE_OPENMP=ON", "-DENGINE_ENABLE_OPENMP=OFF")
+        self.assertIn("[编译开关] 取值不同 ENGINE_ENABLE_OPENMP：上游 OFF，本包 ON",
+                      upstream_drift.report(self.src, self.repo))
+
+    def test_reports_new_system_package_but_not_build_essentials(self):
+        self.rewrite(".github/workflows/release.yml", "cmake make glslc", "cmake make glslc libnew-dev")
+        self.assertEqual(upstream_drift.report(self.src, self.repo), ["[系统依赖] 上游安装了而本包未安装 libnew-dev"])
+
+    def test_reports_missing_resources_and_targets(self):
+        (self.src / "webui/native/demo_voices/demo_1_man.wav").unlink()
+        self.write("assets/framework/models/silero_vad/silero_vad_16k.safetensors", "")
+        self.rewrite("CMakeLists.txt", "add_executable(audiocpp_cli app/cli/main.cpp)\n", "")
+        report = upstream_drift.report(self.src, self.repo)
+        for expected in ("[资源] 上游缺少演示音频 webui/native/demo_voices/demo_1_man.wav",
+                         "[资源] 上游缺少 assets/framework/models/silero_vad/silero_vad_16k.safetensors",
+                         "[资源] 上游不再声明构建目标 audiocpp_cli"):
+            self.assertIn(expected, report)
+
+    def test_reports_model_lock_drift(self):
+        spec = json.loads(json.dumps(self.SPEC))
+        spec["packages"][0]["files"] = ["Family-GGUF/family-q8_0-v2.gguf"]
+        spec["packages"][0]["download"]["repo"] = "someone/else"
+        self.write("model_specs/family.json", json.dumps(spec))
+        self.write("payload/etc/models.lock.json", json.dumps({"family": self.LOCK["family"], "gone": {}}))
+        report = upstream_drift.report(self.src, self.repo)
+        for expected in ("[模型锁定] 上游 family 的默认包里没有 family-q8_0.gguf",
+                         "[模型锁定] family 的下载仓库不同：本包锁定 audio-cpp/audio.cpp-gguf，上游 ['someone/else']",
+                         "[模型锁定] 上游已没有 model_specs/gone.json，默认模型 None 可能不再受支持"):
+            self.assertIn(expected, report)
+
+    def test_reports_template_drift(self):
+        spec = json.loads(json.dumps(self.SPEC))
+        spec["status"], spec["options"] = "experimental", {"request": [{"name": "instruct_v2"}]}
+        self.write("model_specs/family.json", json.dumps(spec))
+        report = upstream_drift.report(self.src, self.repo)
+        for expected in ("[模型配置] family 的上游状态是 experimental",
+                         "[模型配置] family 的 instruct 选项上游已没有",
+                         "[模型配置] family 的 weight_type 选项上游已没有"):
+            self.assertIn(expected, report)
+
+    def test_reports_broken_model_spec_without_losing_other_findings(self):
+        self.write("model_specs/family.json", "{not json")
+        self.assertEqual(upstream_drift.report(self.src, self.repo), [
+            "[模型锁定] 上游 model_specs/family.json 不是合法的 JSON，无法对比",
+            "[模型配置] 模板里的 family 没有对应的上游模型清单",
+        ])
+
+    def test_reports_changed_upstream_workflow(self):
+        self.rewrite(".github/workflows/release.yml", "-DENGINE_ENABLE_VULKAN=ON", "-DENGINE_ENABLE_METAL=ON")
+        report = upstream_drift.report(self.src, self.repo)
+        self.assertIn("[编译开关] 没找到上游的 Vulkan 发布任务（.github/workflows/release.yml），无法对比上游新增的开关和系统依赖", report)
+        self.rewrite(".github/workflows/release.yml", "glslc\n", "glslc libnew-dev\n")
+        self.assertNotIn("libnew-dev", upstream_drift.report(self.src, self.repo))
+
+    def test_script_reports_and_exits_cleanly_on_broken_input(self):
+        script, summary = ROOT / "tools/upstream_drift.py", self.root / "summary.md"
+        for target in (self.root / "missing", self.root):
+            result = subprocess.run([sys.executable, str(script), str(target)], capture_output=True, text=True,
+                                    env=dict(os.environ, GITHUB_STEP_SUMMARY=str(summary)), timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(result.stdout.strip())
+        self.assertIn("### 上游变更体检", summary.read_text())
 
 
 class Syntax(unittest.TestCase):
