@@ -30,21 +30,9 @@
       "icon_url": "https://raw.githubusercontent.com/kylin7226/fnos-audiocpp-native/main/app/ICON_256.PNG",
       "readme_url": "https://raw.githubusercontent.com/kylin7226/fnos-audiocpp-native/main/README.md",
       "download_count": 0,
-      "version": "0.9.7-008",
+      "version": "0.9.8-000",
       "changelog": "",
       "releases": {
-        "0.9.7-007": {
-          "packages": {
-            "x86": {
-              "download_url": "https://github.com/kylin7226/fnos-audiocpp-native/releases/download/v0.9.7-007/audiocpp_0.9.7-007_x86.fpk",
-              "sha256": "6efcc21424a66f45bab51af13037bd5759110c66a813c593b6ee2b19dfa299d1",
-              "size": 94940779,
-              "size_mb": 90.54
-            }
-          },
-          "changelog": "服务日志默认不再输出调试内容，需要时可在配置里打开。上游版本及模型、接口无变化。\n\n- 原因：上游的日志开关不分级别，打开后每个请求都写 `[TRACE]`、`[SERVER_HTTP_DEBUG]`，日志增长很快。\n- 修复：`server.log` 默认只记录启动、停止和报错。\n- 需要逐请求的详细记录时，在共享 `server.json` 顶层加 `\\\"debug_log\\\": true` 并重启应用；排查完改回 `false`。\n- 已有的 `server.json` 不改写，没有这一项时按关闭处理。",
-          "updated_at": "2026-12-06T20:15:56+08:00"
-        },
         "0.9.7-008": {
           "packages": {
             "x86": {
@@ -56,10 +44,22 @@
           },
           "changelog": "",
           "updated_at": "2026-12-08T14:02:01+08:00"
+        },
+        "0.9.8-000": {
+          "packages": {
+            "x86": {
+              "download_url": "https://github.com/kylin7226/fnos-audiocpp-native/releases/download/v0.9.8-000/audiocpp_0.9.8-000_x86.fpk",
+              "sha256": "83867f33c1699b57ea513b41899249df912b9aab3002bd43cfd36c294def3f58",
+              "size": 98821213,
+              "size_mb": 94.24
+            }
+          },
+          "changelog": "",
+          "updated_at": "2026-12-09T11:24:57+08:00"
         }
       },
-      "download_url": "https://github.com/kylin7226/fnos-audiocpp-native/releases/download/v0.9.7-008/audiocpp_0.9.7-008_x86.fpk",
-      "sha256": "4e659da85625bbc2897e8399e4053b13780e87e899b1791c7b5edf0b80f6d52b"
+      "download_url": "https://github.com/kylin7226/fnos-audiocpp-native/releases/download/v0.9.8-000/audiocpp_0.9.8-000_x86.fpk",
+      "sha256": "83867f33c1699b57ea513b41899249df912b9aab3002bd43cfd36c294def3f58"
     }
   }
 }
